@@ -28,7 +28,8 @@
     "nearCenter": "Nincs hozzáférés a helyzethez – a belvárosi megállókat mutatjuk.",
     "empty": "Nincs megálló a közelben.",
     "walk": "{{count}} perc gyalog",
-    "subtitle": "800 m-es körzetben"
+    "subtitle": "800 m-es körzetben",
+    "toward": "{{place}} felé"
   },
   "stop": {
     "arrivals": "Érkezések",

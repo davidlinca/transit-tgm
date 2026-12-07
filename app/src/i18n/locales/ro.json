@@ -28,7 +28,8 @@
     "nearCenter": "Nu avem acces la locație – îți arătăm stațiile din centru.",
     "empty": "Nicio stație în apropiere.",
     "walk": "{{count}} min pe jos",
-    "subtitle": "Pe o rază de 800 m"
+    "subtitle": "Pe o rază de 800 m",
+    "toward": "spre {{place}}"
   },
   "stop": {
     "arrivals": "Sosiri",

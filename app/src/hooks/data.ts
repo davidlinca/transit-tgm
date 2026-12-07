@@ -1,13 +1,13 @@
 /**
  * Hook-urile de date ale aplicației. Ecranele le folosesc, componentele vizuale primesc doar props.
- * Intervalele sunt alese ca să nu fie mai dese decât actualizarea backend-ului (15 s).
+ * Datele vin din Supabase (sau din backend-ul local, dacă e setat EXPO_PUBLIC_API_URL).
  */
 import { useEffect, useState } from 'react';
 import { api } from '@/api/client';
 import type { ShapeResponse } from '@/api/types';
 import { usePolling } from './usePolling';
 
-// Des, ca mișcarea pe hartă să fie fluidă (backend-ul citește din Supabase la 5 s)
+// Des, ca mișcarea pe hartă să fie fluidă (colectorul din Supabase citește la 10 s)
 export const useVehicles = () => usePolling('vehicles', (s) => api.vehicles(s), 5_000);
 
 export const useArrivals = (stopId: string | undefined) =>

@@ -30,6 +30,11 @@ export function StopRow({ stop, onPress }: { stop: NearbyStop; onPress: () => vo
           <Text style={[typography.heading, { color: colors.text }]} numberOfLines={1}>
             {stop.name}
           </Text>
+          {!!stop.toward && (
+            <Text style={[typography.caption, { color: colors.text, marginTop: 2 }]} numberOfLines={1}>
+              {t('stops.toward', { place: stop.toward })}
+            </Text>
+          )}
           <View style={[styles.meta, { gap: spacing.xs, marginTop: 2 }]}>
             <Icon name="walk" size={13} color={colors.textMuted} />
             <Text style={[typography.caption, { color: colors.textMuted }]}>

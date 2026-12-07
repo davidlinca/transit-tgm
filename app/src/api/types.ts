@@ -1,4 +1,4 @@
-/** Tipurile răspunsurilor din backend (sincronizate manual cu backend/src/api/server.ts). */
+/** Tipurile datelor folosite de aplicație (Supabase sau backend-ul local – vezi api/client.ts). */
 
 export interface Vehicle {
   id: string;
@@ -37,6 +37,12 @@ export interface NearbyStop {
   lon: number;
   distanceM: number;
   routes: RouteRef[];
+  /** Direcția de mers a platformei: „spre …” (stațiile sunt separate pe sensuri). */
+  toward?: string | null;
+  /** Direcția de mers, în grade (0 = nord). */
+  bearing?: number | null;
+  /** Cât de sigură e poziția pe partea corectă a drumului: ridicata | medie | estimata | scazuta. */
+  confidence?: string;
 }
 
 export type ArrivalSource = 'gps' | 'orar';
@@ -59,7 +65,7 @@ export interface Arrival {
 }
 
 export interface ArrivalsResponse {
-  stop: { id: string; name: string; lat: number; lon: number };
+  stop: { id: string; name: string; lat: number; lon: number; toward?: string | null };
   generatedAt: string;
   arrivals: Arrival[];
 }

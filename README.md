@@ -3,12 +3,14 @@
 Autobuzele din Târgu Mureș pe hartă, în timp real, plus în cât timp ajung în stația ta.
 Proiect demo, neoficial – **fără lansare publică fără acordul Transport Local SA**.
 
+Totul rulează în cloud (Supabase + Vercel); laptopul nu mai e necesar.
+
 ```
-live.transportlocal.ro ──► Colector (la 15 s) ──► SQLite (positions)
-        │                         │
-        └─ gtfs.zip ──► Import GTFS ──► SQLite (stops, routes, trips, stop_times, shapes)
-                                  │
-                         API (Fastify) ◄── Aplicația Expo
+live.transportlocal.ro ──► collect (la 10 s) ──► positions, vehicles_latest ──► vehicle_progress (cursă + întârziere)
+gtfs.zip ──► import-gtfs (noaptea) ──► linii, stații, trasee, orar complet (curse, opriri, calendar)
+OpenStreetMap ──► import-osm-stops (noaptea) ──► stop_platforms (stația pe fiecare sens, pe partea corectă)
+                                   │
+        Supabase REST/RPC + Realtime ◄── aplicația Expo  ·  harta web (Vercel)
 ```
 
 ## Colectarea datelor (non-stop, în cloud)
@@ -16,14 +18,15 @@ live.transportlocal.ro ──► Colector (la 15 s) ──► SQLite (positions)
 Colectorul rulează în **Supabase** (proiectul `transit-tgm`, Frankfurt), nu pe laptop:
 
 ```
-pg_cron (la 15 s) ──► Edge Function `collect` ──► journeys.json (Transport Local)
+pg_cron (la 10 s) ──► Edge Function `collect` ──► journeys.json (Transport Local)
                                   │
                                   └──► Postgres: positions (istoric), vehicles_latest (acum), collector_runs (jurnal)
 ```
 
 - Codul funcției: `supabase/functions/collect/index.ts`; schema și programarea: `supabase/migrations/`.
 - Regula de polling e impusă în baza de date: cel mult o citire la 10 s, oricine ar apela funcția.
-- Backend-ul local citește doar `vehicles_latest` din Supabase (sursa implicită `supabase`) și calculează ETA-urile. Nu mai interoghează el Transport Local și nu mai salvează poziții local.
+- După fiecare citire, baza de date leagă fiecare autobuz de o cursă din orar și îi calculează întârzierea (`vehicle_progress`) – vezi „Timpii de sosire”.
+- Backend-ul local (`backend/`) e acum opțional – doar pentru dezvoltare.
 - Datele le vezi în dashboard-ul Supabase → Table Editor → `positions`, sau în tab-ul „Stare” de la <http://localhost:3000>.
 
 ## Harta live online (Vercel)
@@ -36,22 +39,38 @@ Citește direct din Supabase (Realtime), deci merge fără laptop. Accesul e pro
 - Hărți: OpenFreeMap (OpenMapTiles, date OpenStreetMap), prin MapLibre GL JS.
 - Culorile liniilor: operatorul folosește o singură culoare pentru toate liniile, așa că harta atribuie automat câte o culoare fiecărei linii (view-ul `routes_styled` din Supabase).
 
-## Pornire zilnică (laptop + telefon)
+## Stațiile pe partea corectă a drumului
 
-Ai nevoie de: Node.js 20+ (LTS), laptopul și telefonul în aceeași rețea Wi-Fi.
+GTFS-ul operatorului are **un singur punct pe stație** pentru ambele sensuri, iar traseele trec exact prin el – așa că pe unul dintre sensuri stația apărea pe partea greșită. Acum fiecare stație are câte o **platformă pe fiecare sens de mers** (`stop_platforms`), calculată de funcția `import-osm-stops`:
 
-**Terminal 1 – backend**
+1. **OpenStreetMap:** căutăm platforma OSM din **dreapta sensului de mers** (trafic pe dreapta), aproape pe traseu de stația GTFS și cu nume asemănător.
+2. **Regula de rezervă:** unde OSM are doar un punct pe axa drumului (frecvent în Târgu Mureș), poziția se estimează la 9 m în dreapta sensului de mers (mediana potrivirilor OSM sigure).
+3. Coordonatele GTFS nu se modifică niciodată. Fiecare platformă are o încredere: `ridicata` (OSM, sigur), `medie` (OSM, de verificat), `estimata` (regula), `scazuta` (punct GTFS).
 
-```bash
-cd ~/transit-tgm/transit-tgm/backend
-npm install              # doar prima dată sau după update-uri
-npm run gtfs:import      # doar prima dată sau când se schimbă orarul
-npm run dev
-```
+Platformele aceleiași stații de pe aceeași bordură (aproape, autobuzele vin din aceeași direcție) sunt unite într-una singură, chiar dacă liniile au destinații diferite. Situația la 7 dec 2026: 257 de platforme – 90 OSM sigure, 7 OSM de verificat, 160 estimate. Pe harta web, butonul cu bifă („Verificare stații”) colorează platformele după încredere și arată detaliile + link OSM. Corecturile făcute direct în OpenStreetMap (o platformă pe fiecare parte a drumului, cu nume) sunt preluate automat la importul de noapte.
 
-Deschide <http://localhost:3000> pentru harta web și starea datelor.
+## Timpii de sosire (în cloud)
 
-**Terminal 2 – aplicația**
+1. **Autobuz → cursă:** folosim `trip_id` din feed când e plauzibil; altfel (≈45% din poziții n-au trip_id, iar la capăt de linie feed-ul păstrează uneori cursa veche) deducem cursa după linie, traseul cel mai apropiat (< 60 m), direcția de mers și ora (`match_vehicle`).
+2. **Poziție pe traseu și întârziere:** metri parcurși pe traseu (nu merge înapoi din cauza zgomotului GPS) și diferența față de orar în acel punct (`vehicle_progress`, actualizat la fiecare citire).
+3. **Sosiri** (`stop_arrivals`): ora din orar + întârzierea curentă. Devreme la capăt de linie → autobuzul așteaptă ora de plecare. Cursele fără autobuz urmărit apar cu ora din orar, marcate **orar**; cele cu GPS, **live**.
+
+Validare pe date reale (seara de 7 dec 2026, 84 de autobuze, replay pe 30 min): 96% din poziții legate de o cursă. Eroarea mediană a sosirii prezise vs. ora reală la care autobuzul a ajuns în stație:
+
+| Cât de departe e sosirea | Eroare mediană live | 90% din cazuri sub | Doar orar (mediană) |
+| --- | --- | --- | --- |
+| 0–3 min | 12 s | 51 s | 2,6 min |
+| 3–6 min | 38 s | 1,5 min | 2,6 min |
+| 6–10 min | 52 s | 2,3 min | 2,7 min |
+| 10–20 min | 69 s | 3,3 min | 2,7 min (90%: 14 min) |
+
+Limite: întârzierea se presupune constantă până la stație (pe distanțe lungi estimăm ~1 min prea devreme); seara puține autobuze → de revalidat într-o zi lucrătoare la orele de vârf.
+
+## Pornire zilnică (telefon)
+
+Aplicația și harta web citesc direct din Supabase – nu mai trebuie pornit backend-ul. Ai nevoie de Node.js 20+ (LTS) pe laptop doar pentru serverul Expo.
+
+**Aplicația**
 
 Aplicația are două moduri de rulare:
 
@@ -79,18 +98,16 @@ npm run ios:device     # compilează și instalează aplicația pe telefon (prim
 
 Variantă în cloud, fără Xcode, cu contul Apple Developer: `npx eas-cli@latest build --profile development --platform ios`, apoi instalezi din linkul primit. După instalare, de fiecare dată: `npm start` și deschizi aplicația Transit TGM de pe telefon. Recompilezi doar când adaugi pachete cu cod nativ.
 
-Aplicația găsește singură backend-ul pe IP-ul laptopului.
-
-> Dacă macOS întreabă dacă `node` poate primi conexiuni din rețea, alege **Allow** – altfel telefonul nu ajunge la backend.
+Datele vin din Supabase, deci telefonul are nevoie doar de internet (laptopul servește doar codul aplicației prin Expo).
 
 ### Harta
 
 - **Tiles:** [OpenFreeMap](https://openfreemap.org) – vector tiles în schema OpenMapTiles, cu date OpenStreetMap. Gratuit, fără cheie, uz comercial permis; atribuirea apare automat în colțul hărții.
 - **Stiluri:** Liberty (luminos, cu clădiri 3D) și Dark (întunecat). Se schimbă în `app/src/theme/map.ts`. Un stil complet propriu îl poți face în [Maputnik](https://maputnik.github.io).
 - **2D / 3D:** butonul de pe hartă înclină camera la 60° și apropie harta ca să se vadă clădirile.
-- Harta web de la <http://localhost:3000> folosește aceleași tiles (MapLibre GL JS), cu buton 3D și comutare de stil.
+- Harta web (Vercel) folosește aceleași tiles (MapLibre GL JS), cu buton 3D și comutare de stil.
 
-### Alte moduri ale backend-ului
+### Backend-ul local (opțional, dezvoltare)
 
 ```bash
 npm run dev:mock                     # autobuze simulate din orar (fără internet / noaptea)
@@ -132,7 +149,20 @@ app/
 - **Font** → Inter, încărcat în `app/src/app/_layout.tsx`.
 - **Autobuzul de pe hartă** → `components/map/VehicleBadge.tsx` (același desen pe ambele hărți).
 
-## API
+## API (Supabase)
+
+Cheia publică (publishable) permite doar citire. Funcțiile se apelează cu `POST /rest/v1/rpc/<nume>`.
+
+| Ce | Unde |
+| --- | --- |
+| Autobuzele live (+ cursa dedusă, întârzierea) | `GET /rest/v1/vehicles_live` și Realtime pe `vehicles_latest` |
+| Stațiile din jur, pe sens de mers | `rpc/nearby_platforms` `{p_lat, p_lon, p_radius_m, p_limit}` |
+| Toate platformele (pentru hartă) | `rpc/list_platforms` `{p_platform_ids?}` |
+| Sosirile într-o stație | `rpc/stop_arrivals` `{p_platform_id}` sau `{p_stop_id}`, `p_horizon_min`, `p_limit` |
+| Traseul unei curse | `GET /rest/v1/gtfs_shapes?shape_id=eq.<id>` |
+| Starea colectorului | `rpc/collector_status` |
+
+### API backend local (opțional, dezvoltare)
 
 | Endpoint | Ce întoarce |
 | --- | --- |
@@ -145,26 +175,18 @@ app/
 | `GET /alerts` | Alertele curente |
 | `GET /health` | Starea colectorului (ultima citire, nr. vehicule, poziții salvate) |
 
-## Cum se calculează ETA (v1)
-
-1. Poziția GPS a autobuzului e proiectată pe traseul cursei (`shape_id`). Pe traseele dus-întors pe aceeași stradă alegem trecerea potrivită după istoricul vehiculului sau, la prima vedere, după ora din orar.
-2. Comparăm ora reală cu ora la care autobuzul „ar trebui” să fie în acel punct → întârzierea curentă.
-3. ETA în stație = ora din orar + întârzierea curentă.
-4. Cursele fără GPS apar cu ora din orar, marcate „Orar” în aplicație. Poziții GPS mai vechi de 3 minute nu sunt folosite.
-
-Limite cunoscute: întârzierea se presupune constantă până la stație (nu recuperează / nu crește); stațiile de capăt nu apar ca plecări; dacă un autobuz e la > 250 m de traseu, trece pe „orar”.
-
 ## Reguli respectate
 
-- **Polling politicos:** backend-ul citește `journeys.json` o dată la 15 s (minim 10 s, impus în cod), indiferent câți utilizatori are aplicația; alertele la 2 minute.
+- **Polling politicos:** colectorul din Supabase citește `journeys.json` o dată la 10 s (minim impus în baza de date), indiferent câți utilizatori au aplicația și harta.
 - **Sursă interschimbabilă:** restul codului lucrează cu tipurile din `sources/types.ts`. Pentru un feed GTFS-RT oficial se scrie un adapter nou, atât.
-- **Confidențialitate:** fără conturi; coordonatele trimise la `/stops/nearby` nu sunt salvate și nu apar în loguri.
+- **Confidențialitate:** fără conturi; coordonatele trimise la `nearby_platforms` sunt folosite doar pentru căutare și nu se salvează.
+- **Transparență:** fiecare sosire are sursa `gps` (live) sau `orar`.
 
 ## Configurare (opțional)
 
 Variabile de mediu pentru backend: `PORT` (3000), `SOURCE` (`supabase` | `transportlocal` | `mock`), `POLL_VEHICLES_MS` (15000), `DB_PATH`, `ARRIVALS_WINDOW_MIN` (90), `GPS_MAX_AGE_SEC` (180).
 
-Pentru aplicație, când backend-ul e pe un server: creează `app/.env` cu `EXPO_PUBLIC_API_URL=https://serverul-tau`.
+Aplicația folosește implicit Supabase. Doar dacă vrei backend-ul local: creează `app/.env` cu `EXPO_PUBLIC_API_URL=http://IP-ul-laptopului:3000`.
 
 ## Date colectate
 

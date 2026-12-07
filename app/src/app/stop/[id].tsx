@@ -52,6 +52,11 @@ export default function StopScreen() {
           ListHeaderComponent={
             <View style={{ paddingHorizontal: spacing.lg, paddingBottom: spacing.lg, gap: spacing.md }}>
               <Text style={[typography.display, { color: colors.text }]}>{title}</Text>
+              {!!arrivals.data?.stop.toward && (
+                <Text style={[typography.body, { color: colors.textMuted, marginTop: -spacing.sm }]}>
+                  {t('stops.toward', { place: arrivals.data.stop.toward })}
+                </Text>
+              )}
               {routes.length > 0 && (
                 <View style={[styles.wrap, { gap: spacing.xs }]}>
                   {routes.map((r) => (

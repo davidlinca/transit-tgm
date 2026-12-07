@@ -28,7 +28,8 @@
     "nearCenter": "No location access – showing stops in the city centre.",
     "empty": "No stops nearby.",
     "walk": "{{count}} min walk",
-    "subtitle": "Within 800 m"
+    "subtitle": "Within 800 m",
+    "toward": "towards {{place}}"
   },
   "stop": {
     "arrivals": "Arrivals",
