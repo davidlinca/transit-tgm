@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Transit TGM – panou de control</title>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.css" />
+<style>
+  :root { --bg:#f5f6f8; --surface:#fff; --text:#111827; --muted:#6b7280; --border:#e2e5ea; --live:#16a34a; --brand:#0b6e4f; --danger:#dc2626; }
+  * { box-sizing: border-box; }
+  body { margin:0; font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color:var(--text); background:var(--bg); display:flex; height:100vh; }
+  #wrap { flex:1; position:relative; }
+  #map { position:absolute; inset:0; }
+  .mapbtns { position:absolute; top:12px; right:12px; display:flex; flex-direction:column; gap:8px; z-index:2; }
+  .mapbtns button { width:42px; height:42px; border-radius:21px; border:0; background:var(--surface); color:var(--brand); font:700 14px/1 inherit; box-shadow:0 4px 14px rgba(0,0,0,.18); cursor:pointer; }
+  .mapbtns button.on { background:var(--brand); color:#fff; }
+  .maplibregl-popup-content { border-radius:12px; font:13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  aside { width:380px; background:var(--surface); border-left:1px solid var(--border); display:flex; flex-direction:column; }
+  header { padding:16px; border-bottom:1px solid var(--border); }
+  h1 { font-size:18px; margin:0 0 4px; }
+  .muted { color:var(--muted); font-size:12px; }
+  nav { display:flex; border-bottom:1px solid var(--border); }
+  nav button { flex:1; padding:10px; border:0; background:none; font:inherit; cursor:pointer; color:var(--muted); border-bottom:2px solid transparent; }
+  nav button.active { color:var(--brand); border-color:var(--brand); font-weight:600; }
+  section { padding:16px; overflow:auto; flex:1; display:none; }
+  section.active { display:block; }
+  .kv { display:flex; justify-content:space-between; padding:6px 0; border-bottom:1px solid var(--border); }
+  .ok { color:var(--live); font-weight:600; } .bad { color:var(--danger); font-weight:600; }
+  table { width:100%; border-collapse:collapse; font-size:12px; }
+  th, td { text-align:left; padding:4px 6px; border-bottom:1px solid var(--border); white-space:nowrap; }
+  .badge { display:inline-block; min-width:30px; text-align:center; padding:2px 6px; border-radius:6px; color:#fff; font-weight:700; font-size:12px; }
+  .arr { display:flex; align-items:center; gap:10px; padding:10px 0; border-bottom:1px solid var(--border); }
+  .arr .mid { flex:1; } .arr .eta { font-size:20px; font-weight:700; }
+  .src { font-size:11px; padding:1px 6px; border-radius:99px; background:#f3f4f6; color:var(--muted); }
+  .src.gps { background:#dcfce7; color:var(--live); }
+  .bus { display:flex; align-items:center; justify-content:center; min-width:30px; height:24px; padding:0 5px; border-radius:12px; border:2px solid #fff; color:#fff; font-weight:700; font-size:11px; box-shadow:0 1px 4px rgba(0,0,0,.35); }
+  .err { background:#fef2f2; color:var(--danger); padding:10px; border-radius:8px; margin-bottom:12px; font-size:12px; }
+  h3 { font-size:13px; margin:18px 0 6px; text-transform:uppercase; color:var(--muted); }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="map"></div>
+  <div class="mapbtns">
+    <button id="btn3d" title="Vedere 3D">3D</button>
+    <button id="btnStyle" title="Stil hartă">◐</button>
+  </div>
+</div>
+<aside>
+  <header>
+    <h1>Transit TGM</h1>
+    <div class="muted" id="summary">Se încarcă…</div>
+  </header>
+  <nav>
+    <button data-tab="status" class="active">Stare</button>
+    <button data-tab="db">Bază de date</button>
+    <button data-tab="stop">Stație</button>
+  </nav>
+  <section id="tab-status" class="active"></section>
+  <section id="tab-db"></section>
+  <section id="tab-stop"><p class="muted">Apasă pe o stație de pe hartă (apropie harta ca să apară stațiile).</p></section>
+</aside>
+<script src="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js"></script>
+<script>
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+const get = (p) => fetch(p).then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+
+// Hartă: MapLibre GL + OpenFreeMap (vector tiles OpenMapTiles, date © OpenStreetMap). Fără cheie.
+const STYLES = { liberty: 'https://tiles.openfreemap.org/styles/liberty', dark: 'https://tiles.openfreemap.org/styles/dark', positron: 'https://tiles.openfreemap.org/styles/positron' };
+const STYLE_ORDER = ['liberty', 'positron', 'dark'];
+let styleName = 'liberty';
+const map = new maplibregl.Map({ container: 'map', style: STYLES[styleName], center: [24.5575, 46.5425], zoom: 13, maxPitch: 75 });
+map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
+let mode3d = false;
+document.getElementById('btn3d').onclick = (e) => {
+  mode3d = !mode3d;
+  e.target.classList.toggle('on', mode3d);
+  e.target.textContent = mode3d ? '2D' : '3D';
+  map.easeTo({ pitch: mode3d ? 60 : 0, bearing: mode3d ? -20 : 0, zoom: mode3d ? Math.max(map.getZoom(), 16) : map.getZoom(), duration: 900 });
+};
+document.getElementById('btnStyle').onclick = () => {
+  styleName = STYLE_ORDER[(STYLE_ORDER.indexOf(styleName) + 1) % STYLE_ORDER.length];
+  map.setStyle(STYLES[styleName]);
+};
+// La schimbarea stilului se pierd straturile noastre → le adăugăm din nou.
+map.on('style.load', () => { addOwnLayers(); });
+
+// --- tab-uri ---
+document.querySelectorAll('nav button').forEach((b) => b.onclick = () => showTab(b.dataset.tab));
+function showTab(name) {
+  document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
+  document.querySelectorAll('section').forEach((s) => s.classList.toggle('active', s.id === 'tab-' + name));
+  if (name === 'db') loadDb();
+}
+
+// --- autobuze ---
+const busMarkers = new Map();
+let shapeData = null, shapeColor = '#0b6e4f', stopsData = { type: 'FeatureCollection', features: [] };
+async function loadVehicles() {
+  try {
+    const data = await get('/vehicles');
+    const seen = new Set();
+    for (const v of data.vehicles) {
+      seen.add(v.id);
+      const html = `<div class="bus" style="background:${esc(v.routeColor || '#0b6e4f')}">${esc(v.routeShortName || '?')}</div>`;
+      const popup = `<b>Linia ${esc(v.routeShortName)}</b> spre ${esc(v.headsign)}<br>${esc(v.id)} · ` +
+        (v.delayMin == null ? 'întârziere necunoscută' : v.delayMin > 0 ? `+${v.delayMin} min` : 'la timp') +
+        `<br><span class="muted">GPS: ${new Date(v.timestamp).toLocaleTimeString('ro-RO')}</span>`;
+      let m = busMarkers.get(v.id);
+      if (!m) {
+        const el = document.createElement('div');
+        el.style.cursor = 'pointer';
+        el.addEventListener('click', () => showShape(m.vehicle));
+        m = new maplibregl.Marker({ element: el }).setLngLat([v.lon, v.lat]).addTo(map);
+        busMarkers.set(v.id, m);
+      } else m.setLngLat([v.lon, v.lat]);
+      m.getElement().innerHTML = html;
+      m.vehicle = v;
+      m.setPopup(new maplibregl.Popup({ offset: 16, closeButton: false }).setHTML(popup));
+    }
+    for (const [id, m] of busMarkers) if (!seen.has(id)) { m.remove(); busMarkers.delete(id); }
+    document.getElementById('summary').textContent = `${data.count} autobuze live · actualizat ${data.updatedAt ? new Date(data.updatedAt).toLocaleTimeString('ro-RO') : '–'}`;
+  } catch (e) {
+    document.getElementById('summary').textContent = 'Eroare la /vehicles: ' + e.message;
+  }
+}
+async function showShape(v) {
+  shapeData = null;
+  if (v?.shapeId) {
+    try {
+      const s = await get('/shapes/' + encodeURIComponent(v.shapeId));
+      shapeData = { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: s.coordinates.map((c) => [c.longitude, c.latitude]) } };
+      shapeColor = v.routeColor || '#0b6e4f';
+    } catch {}
+  }
+  addOwnLayers();
+}
+
+// --- straturile noastre: traseu + stații (stațiile de la zoom 14.5) ---
+function addOwnLayers() {
+  if (!map.isStyleLoaded()) return;
+  const empty = { type: 'FeatureCollection', features: [] };
+  if (!map.getSource('shape')) {
+    map.addSource('shape', { type: 'geojson', data: empty });
+    map.addLayer({ id: 'shape-casing', type: 'line', source: 'shape', paint: { 'line-color': '#fff', 'line-width': 9, 'line-opacity': .85 }, layout: { 'line-cap': 'round', 'line-join': 'round' } });
+    map.addLayer({ id: 'shape-line', type: 'line', source: 'shape', paint: { 'line-color': shapeColor, 'line-width': 5 }, layout: { 'line-cap': 'round', 'line-join': 'round' } });
+  }
+  map.getSource('shape').setData(shapeData || empty);
+  map.setPaintProperty('shape-line', 'line-color', shapeColor);
+  if (!map.getSource('stops')) {
+    map.addSource('stops', { type: 'geojson', data: stopsData });
+    map.addLayer({ id: 'stops', type: 'circle', source: 'stops', minzoom: 14.5,
+      paint: { 'circle-radius': 6, 'circle-color': '#fff', 'circle-stroke-color': '#0f172a', 'circle-stroke-width': 3, 'circle-pitch-alignment': 'map' } });
+  }
+  map.getSource('stops').setData(stopsData);
+}
+get('/stops').then((stops) => {
+  stopsData = { type: 'FeatureCollection', features: stops.map((s) => ({ type: 'Feature', properties: s, geometry: { type: 'Point', coordinates: [s.lon, s.lat] } })) };
+  addOwnLayers();
+}).catch(() => {});
+const tip = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 10 });
+map.on('mouseenter', 'stops', (e) => { map.getCanvas().style.cursor = 'pointer'; tip.setLngLat(e.lngLat).setText(e.features[0].properties.name).addTo(map); });
+map.on('mouseleave', 'stops', () => { map.getCanvas().style.cursor = ''; tip.remove(); });
+map.on('click', 'stops', (e) => openStop(e.features[0].properties));
+
+let currentStop = null;
+async function openStop(s) {
+  currentStop = s;
+  showTab('stop');
+  await renderStop();
+}
+async function renderStop() {
+  if (!currentStop) return;
+  const el = document.getElementById('tab-stop');
+  try {
+    const d = await get(`/stops/${encodeURIComponent(currentStop.id)}/arrivals`);
+    el.innerHTML = `<h2 style="margin:0 0 2px;font-size:16px">${esc(d.stop.name)}</h2>
+      <div class="muted">ID ${esc(d.stop.id)} · actualizat ${new Date(d.generatedAt).toLocaleTimeString('ro-RO')}</div>` +
+      (d.arrivals.length ? d.arrivals.map((a) => `
+        <div class="arr">
+          <span class="badge" style="background:${esc(a.routeColor || '#0b6e4f')}">${esc(a.routeShortName)}</span>
+          <div class="mid"><div><b>${esc(a.headsign)}</b></div>
+            <span class="src ${a.source}">${a.source === 'gps' ? '● Live' : 'Orar'}</span>
+            <span class="muted">${a.source === 'gps' ? `${a.delayMin > 0 ? '+' + a.delayMin + ' min' : 'la timp'} · ${a.distanceM} m · ${esc(a.vehicleId)}` : 'orar ' + esc(a.scheduledTime)}</span></div>
+          <div class="eta">${a.minutes < 1 ? 'acum' : a.minutes + ' min'}</div>
+        </div>`).join('') : '<p class="muted">Nicio sosire în următoarele 90 de minute.</p>');
+  } catch (e) { el.innerHTML = `<div class="err">Eroare: ${esc(e.message)}</div>`; }
+}
+
+// --- stare colector ---
+async function loadStatus() {
+  const el = document.getElementById('tab-status');
+  try {
+    const h = await get('/health'); const c = h.collector;
+    el.innerHTML = (c.lastError ? `<div class="err"><b>Ultima eroare a colectorului:</b><br>${esc(c.lastError)}</div>` : '') + `
+      <div class="kv"><span>Colector</span><span class="${c.ok ? 'ok' : 'bad'}">${c.ok ? 'date proaspete' : 'date vechi / lipsă'}</span></div>
+      <div class="kv"><span>Sursă</span><span>${esc(c.source)}</span></div>
+      <div class="kv"><span>Autobuze în ultima citire</span><span>${c.vehicles}</span></div>
+      <div class="kv"><span>Ultima citire reușită</span><span>${c.secondsSinceSuccess == null ? 'niciodată' : 'acum ' + c.secondsSinceSuccess + ' s'}</span></div>
+      <div class="kv"><span>Interval citire</span><span>${c.pollIntervalSec} s</span></div>
+      <div class="kv"><span>Poziții în SQLite local</span><span>${c.positionsInDb.toLocaleString('ro-RO')}${c.savesLocally ? '' : ' (nu mai salvează local)'}</span></div>
+      <div class="kv"><span>GTFS încărcat</span><span>${h.gtfsLoaded ? 'da' : 'nu'}</span></div>` +
+      (h.upstream ? (h.upstream.error ? `<h3>Colector cloud (Supabase)</h3><div class="err">${esc(h.upstream.error)}</div>` : `
+      <h3>Colector cloud (Supabase, non-stop)</h3>
+      <div class="kv"><span>Ultima citire reușită</span><span>${h.upstream.last_success_at ? new Date(h.upstream.last_success_at).toLocaleTimeString('ro-RO') : '–'}</span></div>
+      <div class="kv"><span>Autobuze live</span><span>${h.upstream.vehicles_live}</span></div>
+      <div class="kv"><span>Rulări / erori (ultima oră)</span><span>${h.upstream.runs_last_hour} / ${h.upstream.errors_last_hour}</span></div>
+      <div class="kv"><span>Poziții salvate în cloud</span><span>${Number(h.upstream.positions_total).toLocaleString('ro-RO')}</span></div>
+      <div class="kv"><span>Colectează din</span><span>${h.upstream.first_position_at ? new Date(h.upstream.first_position_at).toLocaleString('ro-RO') : '–'}</span></div>`
+      + (h.upstream.last_error ? `<div class="err">${esc(h.upstream.last_error)}</div>` : '')) : '');
+  } catch (e) { el.innerHTML = `<div class="err">Backend-ul nu răspunde: ${esc(e.message)}</div>`; }
+}
+
+// --- baza de date ---
+async function loadDb() {
+  const el = document.getElementById('tab-db');
+  try {
+    const s = await get('/stats');
+    el.innerHTML = `
+      <div class="kv"><span>Poziții salvate</span><b>${s.total.toLocaleString('ro-RO')}</b></div>
+      <div class="kv"><span>Prima poziție</span><span>${s.first ? new Date(s.first).toLocaleString('ro-RO') : '–'}</span></div>
+      <h3>Ultimele 24 h, pe linii</h3>
+      <table><tr><th>Linie</th><th>Poziții</th><th>Vehicule</th></tr>
+      ${s.last24h.map((r) => `<tr><td>${esc(r.route)}</td><td>${r.positions}</td><td>${r.vehicles}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">nimic încă</td></tr>'}</table>
+      <h3>Ultimele 25 de poziții</h3>
+      <table><tr><th>Vehicul</th><th>Linie</th><th>Viteză</th><th>GPS</th></tr>
+      ${s.latest.map((r) => `<tr><td>${esc(r.vehicle_id)}</td><td>${esc(r.route_short_name)}</td><td>${r.speed ?? '–'}</td><td>${new Date(r.gps_ts).toLocaleTimeString('ro-RO')}</td></tr>`).join('')}</table>`;
+  } catch (e) { el.innerHTML = `<div class="err">Eroare: ${esc(e.message)}</div>`; }
+}
+
+loadVehicles(); loadStatus();
+setInterval(loadVehicles, 10000);
+setInterval(loadStatus, 10000);
+setInterval(renderStop, 20000);
+setInterval(() => document.getElementById('tab-db').classList.contains('active') && loadDb(), 15000);
+</script>
+</body>
+</html>

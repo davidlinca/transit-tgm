@@ -1,0 +1,73 @@
+{
+  "tabs": {
+    "map": "Hartă",
+    "stops": "Stații",
+    "settings": "Setări"
+  },
+  "map": {
+    "liveBuses": "{{count}} autobuze live",
+    "towards": "spre {{headsign}}",
+    "onTime": "la timp",
+    "late": "+{{count}} min întârziere",
+    "early": "{{count}} min mai devreme",
+    "noDelay": "întârziere necunoscută",
+    "zoomInForStops": "Apropie harta ca să vezi stațiile",
+    "openStop": "Vezi sosirile",
+    "nearestStop": "Cea mai apropiată stație",
+    "locateMe": "Locația mea",
+    "allArrivals": "Toate sosirile",
+    "noArrivalsSoon": "Nicio sosire curând",
+    "title": "Transit TGM",
+    "view3d": "Vedere 3D",
+    "view2d": "Vedere 2D"
+  },
+  "stops": {
+    "title": "Stații în apropiere",
+    "distance": "{{meters}} m",
+    "distanceKm": "{{km}} km",
+    "nearCenter": "Nu avem acces la locație – îți arătăm stațiile din centru.",
+    "empty": "Nicio stație în apropiere.",
+    "walk": "{{count}} min pe jos",
+    "subtitle": "Pe o rază de 800 m"
+  },
+  "stop": {
+    "arrivals": "Sosiri",
+    "empty": "Nicio sosire în următoarele 90 de minute.",
+    "now": "acum",
+    "minutes": "{{count}} min",
+    "scheduled": "Orar {{time}}",
+    "updated": "Actualizat {{time}}",
+    "routes": "Linii",
+    "live": "Timp real",
+    "minUnit": "min"
+  },
+  "source": {
+    "gps": "Live",
+    "orar": "Orar",
+    "gpsHint": "Estimat din poziția GPS a autobuzului",
+    "orarHint": "Ora din orar – autobuzul nu transmite poziția"
+  },
+  "settings": {
+    "language": "Limbă",
+    "server": "Server",
+    "status": "Stare date",
+    "statusOk": "Date proaspete",
+    "statusStale": "Date vechi sau lipsă",
+    "vehicles": "Autobuze cu GPS",
+    "positions": "Poziții salvate",
+    "lastUpdate": "Ultima actualizare",
+    "secondsAgo": "acum {{count}} s",
+    "source": "Sursă",
+    "alerts": "Alerte",
+    "noAlerts": "Nicio alertă activă.",
+    "disclaimer": "Proiect demo, neoficial. Datele provin de pe harta publică Transport Local SA Târgu Mureș.",
+    "mapEngine": "Motor hartă"
+  },
+  "common": {
+    "loading": "Se încarcă…",
+    "retry": "Încearcă din nou",
+    "errorNetwork": "Nu ne putem conecta la server. Verifică dacă backend-ul rulează și telefonul e în aceeași rețea Wi-Fi.",
+    "errorGeneric": "A apărut o eroare.",
+    "close": "Închide"
+  }
+}

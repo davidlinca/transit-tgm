@@ -1,0 +1,271 @@
+/**
+ * Mișcarea autobuzelor pe hartă (v2, după analiza datelor reale):
+ * 1. Poziția GPS e potrivită pe traseu (shape GTFS). Dacă vehiculul nu are traseu în date, îl căutăm
+ *    printre traseele liniei lui, verificând că direcția GPS se potrivește cu sensul traseului.
+ * 2. Viteza pe traseu se estimează din deplasări + viteza GPS → autobuzul merge continuu, cu o predicție
+ *    limitată (nu „fuge” înainte).
+ * 3. Autobuzul NU merge niciodată înapoi pe ecran: dacă GPS-ul rămâne în urma predicției (frânare, stație),
+ *    autobuzul așteaptă. Doar o diferență mare (cursă nouă, eroare) mută autobuzul direct.
+ * 4. Fără traseu: mișcare liniară, continuă, spre poziția nouă (nu „încetinește și se oprește”).
+ * Aceeași logică e inclusă (compilată) în web/index.html.
+ */
+
+type LonLat = [number, number];
+
+interface Shape {
+  coords: LonLat[];
+  cum: number[];
+  kx: number;
+  ky: number;
+  routeId: string | null;
+}
+
+interface Proj {
+  along: number;
+  offset: number;
+  segBearing: number;
+}
+
+interface State {
+  shapeId: string | null;
+  routeId: string | null;
+  along: number; // ultima poziție GPS pe traseu (m)
+  gpsTime: number;
+  speed: number; // m/s
+  shownAlong: number;
+  shownPos: LonLat;
+  shownBearing: number;
+  history: { t: number; along: number }[]; // pozițiile GPS recente pe traseu
+  // fără traseu: mișcare liniară
+  target: LonLat;
+  vel: [number, number]; // grade/s
+}
+
+/**
+ * Redare cu întârziere fixă: afișăm unde era autobuzul acum PLAYBACK_DELAY_S secunde, interpolând pe traseu
+ * între două poziții GPS reale. Așa mișcarea e continuă și reproduce exact opririle și pornirile reale.
+ * Măsurat: GPS nou la 10–20 s, ajunge la noi după ~4–7 s → 18 s acoperă aproape toate cazurile.
+ * Dacă datele întârzie, continuăm cu viteza estimată cel mult MAX_EXTRAPOLATE_S, apoi autobuzul așteaptă.
+ */
+export const PLAYBACK_DELAY_S = 18;
+const MAX_EXTRAPOLATE_S = 8;
+const MAX_SPEED = 20; // m/s
+const MAX_OFF_ROUTE_M = 45;
+const MAX_HEADING_DIFF = 75; // grade
+const SNAP_BACK_M = 120; // peste atât în urmă → mutăm direct (cursă nouă / eroare)
+const EXPECTED_INTERVAL_S = 14; // intervalul tipic dintre poziții GPS (măsurat: mediana 15 s)
+
+const angleDiff = (a: number, b: number) => Math.abs(((((a - b) % 360) + 540) % 360) - 180);
+
+export function buildShape(coords: LonLat[], routeId: string | null = null): Shape {
+  const lat0 = coords[Math.floor(coords.length / 2)]?.[1] ?? 46.54;
+  const ky = 111_320;
+  const kx = 111_320 * Math.cos((lat0 * Math.PI) / 180);
+  const cum = [0];
+  for (let i = 1; i < coords.length; i++) {
+    cum.push(cum[i - 1] + Math.hypot((coords[i][0] - coords[i - 1][0]) * kx, (coords[i][1] - coords[i - 1][1]) * ky));
+  }
+  return { coords, cum, kx, ky, routeId };
+}
+
+function project(s: Shape, p: LonLat, minAlong = 0): Proj | null {
+  let best: Proj | null = null;
+  for (let i = 0; i < s.coords.length - 1; i++) {
+    if (s.cum[i + 1] < minAlong) continue;
+    const ax = s.coords[i][0] * s.kx, ay = s.coords[i][1] * s.ky;
+    const dx = s.coords[i + 1][0] * s.kx - ax, dy = s.coords[i + 1][1] * s.ky - ay;
+    const px = p[0] * s.kx, py = p[1] * s.ky;
+    const len2 = dx * dx + dy * dy;
+    if (len2 === 0) continue;
+    const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2));
+    const offset = Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+    if (!best || offset < best.offset) {
+      best = { along: s.cum[i] + t * Math.sqrt(len2), offset, segBearing: ((Math.atan2(dx, dy) * 180) / Math.PI + 360) % 360 };
+    }
+  }
+  return best;
+}
+
+function pointAt(s: Shape, along: number): { pos: LonLat; bearing: number } {
+  const n = s.coords.length;
+  const a = Math.max(0, Math.min(along, s.cum[n - 1]));
+  let i = 0;
+  while (i < n - 2 && s.cum[i + 1] < a) i++;
+  const seg = s.cum[i + 1] - s.cum[i] || 1;
+  const t = (a - s.cum[i]) / seg;
+  const [x1, y1] = s.coords[i], [x2, y2] = s.coords[i + 1];
+  const bearing = (Math.atan2((x2 - x1) * s.kx, (y2 - y1) * s.ky) * 180) / Math.PI;
+  return { pos: [x1 + t * (x2 - x1), y1 + t * (y2 - y1)], bearing: (bearing + 360) % 360 };
+}
+
+const metersBetween = (a: LonLat, b: LonLat) =>
+  Math.hypot((b[0] - a[0]) * 111_320 * Math.cos((a[1] * Math.PI) / 180), (b[1] - a[1]) * 111_320);
+
+export interface MotionInput {
+  id: string;
+  lon: number;
+  lat: number;
+  gpsTime: number; // ms
+  speedKmh: number | null;
+  bearing: number | null;
+  shapeId: string | null;
+  routeId?: string | null;
+}
+
+export class MotionEngine {
+  private states = new Map<string, State>();
+  private shapes = new Map<string, Shape>();
+  private byRoute = new Map<string, string[]>();
+  private last = Date.now();
+
+  hasShape(id: string) {
+    return this.shapes.has(id);
+  }
+
+  addShape(id: string, coords: LonLat[], routeId: string | null = null) {
+    if (coords.length < 2) return;
+    this.shapes.set(id, buildShape(coords, routeId));
+    if (routeId) {
+      const list = this.byRoute.get(routeId) ?? [];
+      if (!list.includes(id)) list.push(id);
+      this.byRoute.set(routeId, list);
+    }
+  }
+
+  /** Alege traseul și poziția pe traseu pentru o poziție GPS. */
+  private match(v: MotionInput, prev: State | undefined): { shapeId: string; proj: Proj } | null {
+    const p: LonLat = [v.lon, v.lat];
+    const candidates = new Set<string>();
+    if (v.shapeId && this.shapes.has(v.shapeId)) candidates.add(v.shapeId);
+    else {
+      if (prev?.shapeId && (!v.routeId || prev.routeId === v.routeId)) candidates.add(prev.shapeId);
+      for (const id of (v.routeId && this.byRoute.get(v.routeId)) || []) candidates.add(id);
+    }
+    const moving = (v.speedKmh ?? 0) > 8;
+    let best: { shapeId: string; proj: Proj; score: number } | null = null;
+    for (const id of candidates) {
+      const s = this.shapes.get(id)!;
+      const same = prev?.shapeId === id;
+      let proj = same ? project(s, p, Math.max(0, prev!.along - 60)) : null;
+      if (!proj || proj.offset > MAX_OFF_ROUTE_M) proj = project(s, p);
+      if (!proj || proj.offset > MAX_OFF_ROUTE_M) continue;
+      // Direcția GPS trebuie să se potrivească cu sensul traseului (dus vs întors pe aceeași stradă)
+      if (moving && v.bearing != null && angleDiff(v.bearing, proj.segBearing) > MAX_HEADING_DIFF) continue;
+      const score = proj.offset - (same ? 15 : 0) - (id === v.shapeId ? 20 : 0);
+      if (!best || score < best.score) best = { shapeId: id, proj, score };
+    }
+    return best;
+  }
+
+  update(v: MotionInput) {
+    const prev = this.states.get(v.id);
+    if (prev && v.gpsTime <= prev.gpsTime) return;
+    const p: LonLat = [v.lon, v.lat];
+    const m = this.match(v, prev);
+    const gpsSpeed = v.speedKmh != null ? Math.min(MAX_SPEED, v.speedKmh / 3.6) : null;
+
+    if (!prev) {
+      const pt = m ? pointAt(this.shapes.get(m.shapeId)!, m.proj.along) : null;
+      this.states.set(v.id, {
+        shapeId: m?.shapeId ?? null,
+        routeId: v.routeId ?? null,
+        along: m?.proj.along ?? 0,
+        gpsTime: v.gpsTime,
+        speed: gpsSpeed ?? 0,
+        shownAlong: m?.proj.along ?? 0,
+        shownPos: pt?.pos ?? p,
+        shownBearing: pt?.bearing ?? v.bearing ?? 0,
+        target: p,
+        vel: [0, 0],
+        history: m ? [{ t: v.gpsTime, along: m.proj.along }] : [],
+      });
+      return;
+    }
+
+    const dt = Math.max(0.5, (v.gpsTime - prev.gpsTime) / 1000);
+    if (m && m.shapeId === prev.shapeId && m.proj.along >= prev.along - SNAP_BACK_M) {
+      // Pe același traseu: viteza din deplasare + GPS
+      const measured = Math.max(0, (m.proj.along - prev.along) / dt);
+      const target = gpsSpeed != null ? 0.5 * measured + 0.5 * gpsSpeed : measured;
+      prev.speed = Math.min(MAX_SPEED, 0.35 * prev.speed + 0.65 * target);
+      prev.along = Math.max(prev.along - 30, m.proj.along); // ignorăm micile „tremurături” înapoi ale GPS-ului
+      // Autobuzul afișat e prea în urmă (ex. a stat ascuns) → îl aducem direct
+      prev.history.push({ t: v.gpsTime, along: prev.along });
+      if (prev.history.length > 6) prev.history.shift();
+    } else if (m) {
+      // Traseu nou sau cursă nouă (capăt de linie) → mutăm direct, fără să „alunece” înapoi pe tot traseul
+      const pt = pointAt(this.shapes.get(m.shapeId)!, m.proj.along);
+      Object.assign(prev, { shapeId: m.shapeId, along: m.proj.along, shownAlong: m.proj.along, shownPos: pt.pos, speed: gpsSpeed ?? 0,
+        history: [{ t: v.gpsTime, along: m.proj.along }] });
+    } else {
+      // Fără traseu: mișcare liniară spre poziția nouă, pe durata unui interval tipic
+      prev.shapeId = null;
+      prev.history = [];
+      // Oprit în stație: ignorăm „tremuratul” GPS-ului (altfel autobuzul ar merge câțiva metri înapoi)
+      if ((gpsSpeed ?? 0) < 1 && metersBetween(prev.target, p) < 25) {
+        prev.gpsTime = v.gpsTime;
+        return;
+      }
+      const jump = metersBetween(prev.shownPos, p) > 600;
+      if (jump) prev.shownPos = p;
+      prev.vel = [(p[0] - prev.shownPos[0]) / EXPECTED_INTERVAL_S, (p[1] - prev.shownPos[1]) / EXPECTED_INTERVAL_S];
+    }
+    prev.routeId = v.routeId ?? prev.routeId;
+    prev.gpsTime = v.gpsTime;
+    prev.target = p;
+  }
+
+  remove(id: string) {
+    this.states.delete(id);
+  }
+  ids() {
+    return [...this.states.keys()];
+  }
+
+  /** Avansează animația și întoarce pozițiile de afișat. */
+  frame(now = Date.now()): Map<string, { lon: number; lat: number; bearing: number }> {
+    const dt = Math.min(0.5, Math.max(0, (now - this.last) / 1000));
+    this.last = now;
+    const out = new Map<string, { lon: number; lat: number; bearing: number }>();
+    for (const [id, s] of this.states) {
+      let bearing = s.shownBearing;
+      const shape = s.shapeId ? this.shapes.get(s.shapeId) : undefined;
+      if (shape) {
+        const end = shape.cum[shape.cum.length - 1];
+        const tDisp = now - PLAYBACK_DELAY_S * 1000;
+        const h = s.history;
+        let target: number;
+        if (!h.length || tDisp <= h[0].t) target = h[0]?.along ?? s.along;
+        else if (tDisp >= h[h.length - 1].t) {
+          const extra = Math.min(MAX_EXTRAPOLATE_S, (tDisp - h[h.length - 1].t) / 1000);
+          target = Math.min(end, h[h.length - 1].along + s.speed * extra);
+        } else {
+          let k = 0;
+          while (k < h.length - 2 && h[k + 1].t <= tDisp) k++;
+          const f = (tDisp - h[k].t) / (h[k + 1].t - h[k].t || 1);
+          target = h[k].along + f * (h[k + 1].along - h[k].along);
+        }
+        const gap = target - s.shownAlong;
+        if (gap < -SNAP_BACK_M || gap > 400) s.shownAlong = target; // eroare mare / prea în urmă: mutăm direct
+        else if (gap > 0) s.shownAlong += Math.min(gap, gap * Math.min(1, dt * 6)); // urmărește lin ținta
+        // gap ≤ 0: nu mergem înapoi, așteptăm
+        const pt = pointAt(shape, s.shownAlong);
+        s.shownPos = pt.pos;
+        bearing = pt.bearing;
+      } else {
+        const rx = s.target[0] - s.shownPos[0], ry = s.target[1] - s.shownPos[1];
+        const sx = s.vel[0] * dt, sy = s.vel[1] * dt;
+        // înaintăm liniar, fără să depășim ținta
+        if (Math.abs(sx) >= Math.abs(rx) && Math.abs(sy) >= Math.abs(ry)) s.shownPos = [...s.target] as LonLat;
+        else s.shownPos = [s.shownPos[0] + sx, s.shownPos[1] + sy];
+        const moved = Math.hypot(s.vel[0], s.vel[1]) > 1e-7 && (Math.abs(rx) > 1e-7 || Math.abs(ry) > 1e-7);
+        if (moved) bearing = ((Math.atan2(s.vel[0] * Math.cos((s.shownPos[1] * Math.PI) / 180), s.vel[1]) * 180) / Math.PI + 360) % 360;
+      }
+      // rotire lină, pe drumul cel mai scurt
+      const delta = ((((bearing - s.shownBearing) % 360) + 540) % 360) - 180;
+      s.shownBearing = (s.shownBearing + delta * Math.min(1, dt * 4) + 360) % 360;
+      out.set(id, { lon: s.shownPos[0], lat: s.shownPos[1], bearing: s.shownBearing });
+    }
+    return out;
+  }
+}

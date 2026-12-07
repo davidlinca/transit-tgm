@@ -1,0 +1,73 @@
+{
+  "tabs": {
+    "map": "Térkép",
+    "stops": "Megállók",
+    "settings": "Beállítások"
+  },
+  "map": {
+    "liveBuses": "{{count}} élő busz",
+    "towards": "{{headsign}} felé",
+    "onTime": "pontos",
+    "late": "+{{count}} perc késés",
+    "early": "{{count}} perccel korábban",
+    "noDelay": "késés ismeretlen",
+    "zoomInForStops": "Nagyíts rá a megállók megtekintéséhez",
+    "openStop": "Érkezések",
+    "nearestStop": "Legközelebbi megálló",
+    "locateMe": "Saját helyzet",
+    "allArrivals": "Összes érkezés",
+    "noArrivalsSoon": "Nincs közeli érkezés",
+    "title": "Transit TGM",
+    "view3d": "3D nézet",
+    "view2d": "2D nézet"
+  },
+  "stops": {
+    "title": "Közeli megállók",
+    "distance": "{{meters}} m",
+    "distanceKm": "{{km}} km",
+    "nearCenter": "Nincs hozzáférés a helyzethez – a belvárosi megállókat mutatjuk.",
+    "empty": "Nincs megálló a közelben.",
+    "walk": "{{count}} perc gyalog",
+    "subtitle": "800 m-es körzetben"
+  },
+  "stop": {
+    "arrivals": "Érkezések",
+    "empty": "Nincs érkezés a következő 90 percben.",
+    "now": "most",
+    "minutes": "{{count}} perc",
+    "scheduled": "Menetrend {{time}}",
+    "updated": "Frissítve {{time}}",
+    "routes": "Vonalak",
+    "live": "Valós idő",
+    "minUnit": "perc"
+  },
+  "source": {
+    "gps": "Élő",
+    "orar": "Menetrend",
+    "gpsHint": "A busz GPS-pozíciójából becsülve",
+    "orarHint": "Menetrend szerinti idő – a busz nem küld pozíciót"
+  },
+  "settings": {
+    "language": "Nyelv",
+    "server": "Szerver",
+    "status": "Adatok állapota",
+    "statusOk": "Friss adatok",
+    "statusStale": "Régi vagy hiányzó adatok",
+    "vehicles": "GPS-es buszok",
+    "positions": "Mentett pozíciók",
+    "lastUpdate": "Utolsó frissítés",
+    "secondsAgo": "{{count}} mp-e",
+    "source": "Forrás",
+    "alerts": "Értesítések",
+    "noAlerts": "Nincs aktív értesítés.",
+    "disclaimer": "Nem hivatalos demóprojekt. Az adatok a marosvásárhelyi Transport Local SA nyilvános élő térképéről származnak.",
+    "mapEngine": "Térképmotor"
+  },
+  "common": {
+    "loading": "Betöltés…",
+    "retry": "Újrapróbálás",
+    "errorNetwork": "Nem érjük el a szervert. Ellenőrizd, hogy fut-e a backend, és a telefon ugyanazon a Wi-Fi-hálózaton van-e.",
+    "errorGeneric": "Hiba történt.",
+    "close": "Bezárás"
+  }
+}

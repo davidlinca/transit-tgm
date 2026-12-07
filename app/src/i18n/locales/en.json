@@ -1,0 +1,73 @@
+{
+  "tabs": {
+    "map": "Map",
+    "stops": "Stops",
+    "settings": "Settings"
+  },
+  "map": {
+    "liveBuses": "{{count}} live buses",
+    "towards": "to {{headsign}}",
+    "onTime": "on time",
+    "late": "+{{count}} min late",
+    "early": "{{count}} min early",
+    "noDelay": "delay unknown",
+    "zoomInForStops": "Zoom in to see stops",
+    "openStop": "See arrivals",
+    "nearestStop": "Nearest stop",
+    "locateMe": "My location",
+    "allArrivals": "All arrivals",
+    "noArrivalsSoon": "No arrivals soon",
+    "title": "Transit TGM",
+    "view3d": "3D view",
+    "view2d": "2D view"
+  },
+  "stops": {
+    "title": "Nearby stops",
+    "distance": "{{meters}} m",
+    "distanceKm": "{{km}} km",
+    "nearCenter": "No location access – showing stops in the city centre.",
+    "empty": "No stops nearby.",
+    "walk": "{{count}} min walk",
+    "subtitle": "Within 800 m"
+  },
+  "stop": {
+    "arrivals": "Arrivals",
+    "empty": "No arrivals in the next 90 minutes.",
+    "now": "now",
+    "minutes": "{{count}} min",
+    "scheduled": "Scheduled {{time}}",
+    "updated": "Updated {{time}}",
+    "routes": "Lines",
+    "live": "Real time",
+    "minUnit": "min"
+  },
+  "source": {
+    "gps": "Live",
+    "orar": "Scheduled",
+    "gpsHint": "Estimated from the bus's GPS position",
+    "orarHint": "Timetable time – the bus isn't sending its position"
+  },
+  "settings": {
+    "language": "Language",
+    "server": "Server",
+    "status": "Data status",
+    "statusOk": "Data is fresh",
+    "statusStale": "Data is old or missing",
+    "vehicles": "Buses with GPS",
+    "positions": "Saved positions",
+    "lastUpdate": "Last update",
+    "secondsAgo": "{{count}} s ago",
+    "source": "Source",
+    "alerts": "Alerts",
+    "noAlerts": "No active alerts.",
+    "disclaimer": "Unofficial demo project. Data comes from the public live map of Transport Local SA Târgu Mureș.",
+    "mapEngine": "Map engine"
+  },
+  "common": {
+    "loading": "Loading…",
+    "retry": "Try again",
+    "errorNetwork": "Can't reach the server. Check that the backend is running and the phone is on the same Wi-Fi.",
+    "errorGeneric": "Something went wrong.",
+    "close": "Close"
+  }
+}

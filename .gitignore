@@ -1,0 +1,22 @@
+node_modules/
+.DS_Store
+*.log
+
+# backend
+backend/data/*.db
+backend/data/*.db-*
+backend/.env
+
+# app (Expo)
+app/.expo/
+app/dist/
+app/web-build/
+app/expo-env.d.ts
+app/ios/
+app/android/
+app/.env
+app/.env.local
+*.tsbuildinfo
+
+# Vercel CLI
+.vercel/
