@@ -55,9 +55,12 @@ struct RouteShape {
 /// Toate traseele (69, ~150 KB). Se iau o dată, se păstrează pe telefon și se reîmprospătează o dată pe zi.
 final class ShapeStore {
     private(set) var shapes: [String: RouteShape] = [:]
-    private let file = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appending(path: "shapes.json")
+    private(set) var routeOf: [String: String] = [:]     // shape_id → route_id
 
-    private struct Row: Decodable { let shape_id: String; let coords: [[Double]]?; let display_coords: [[Double]]? }
+    func shapes(forRoute id: String) -> [RouteShape] { routeOf.compactMap { $0.value == id ? shapes[$0.key] : nil } }
+    private let file = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appending(path: "shapes-v2.json")
+
+    private struct Row: Decodable { let shape_id: String; let route_id: String?; let coords: [[Double]]?; let display_coords: [[Double]]? }
 
     func load() async {
         if let data = try? Data(contentsOf: file), let rows = try? JSONDecoder().decode([Row].self, from: data) { apply(rows) }
@@ -65,7 +68,7 @@ final class ShapeStore {
             .map { Date().timeIntervalSince($0) < 86_400 } ?? false
         if fresh && !shapes.isEmpty { return }
         var req = URLRequest(url: Config.supabaseURL.appending(path: "rest/v1/gtfs_shapes")
-            .appending(queryItems: [.init(name: "select", value: "shape_id,coords,display_coords")]))
+            .appending(queryItems: [.init(name: "select", value: "shape_id,route_id,coords,display_coords")]))
         req.setValue(Config.supabaseKey, forHTTPHeaderField: "apikey")
         req.setValue("Bearer \(Config.supabaseKey)", forHTTPHeaderField: "Authorization")
         guard let (data, resp) = try? await URLSession.shared.data(for: req),
@@ -76,8 +79,11 @@ final class ShapeStore {
     }
 
     private func apply(_ rows: [Row]) {
-        var out: [String: RouteShape] = [:]
-        for r in rows { if let c = r.display_coords ?? r.coords, c.count > 1 { out[r.shape_id] = RouteShape(lonLat: c) } }
-        shapes = out
+        var out: [String: RouteShape] = [:], routes: [String: String] = [:]
+        for r in rows {
+            if let c = r.display_coords ?? r.coords, c.count > 1 { out[r.shape_id] = RouteShape(lonLat: c) }
+            if let rid = r.route_id { routes[r.shape_id] = rid }
+        }
+        shapes = out; routeOf = routes
     }
 }
