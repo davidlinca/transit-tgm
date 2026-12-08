@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Punctualitate – Transit TGM</title>
+<meta name="description" content="Cât de punctuale sunt autobuzele din Târgu Mureș, măsurat din GPS. Demo neoficial." />
+<meta name="theme-color" content="#0F766E" />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" />
+<style>
+  :root {
+    --brand:#0F766E; --page:#F6F8FA; --surface:#fff; --ink:#191919; --muted:#666; --grid:#e7e7e7; --axis:#c2c2c2;
+    --border:rgba(11,11,11,.10); --link:#0F766E; --ok:#0aac23; --early:#fbb315; --late:#dc3c3d; --ok-text:#006c10;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --page:#0b0b0b; --surface:#191919; --ink:#efefef; --muted:#9c9c9c; --grid:#303030; --axis:#474747;
+            --border:rgba(255,255,255,.10); --ok-text:#53c556; --link:#5EEAD4; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--page); color:var(--ink); font:14px/1.45 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  .wrap { max-width:1040px; margin:0 auto; padding:max(16px, env(safe-area-inset-top)) 16px 48px; }
+  header { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:16px; }
+  header a.back { display:inline-flex; align-items:center; gap:6px; color:var(--link); text-decoration:none; font-weight:600; }
+  h1 { font-size:22px; margin:0; letter-spacing:-.3px; flex:1; min-width:200px; }
+  h2 { font-size:15px; margin:0 0 4px; }
+  .sub { color:var(--muted); font-size:12.5px; }
+  .chips { display:flex; gap:6px; }
+  .chip { border:1px solid var(--border); background:var(--surface); color:var(--ink); padding:7px 12px; border-radius:999px; font:600 13px Inter, sans-serif; cursor:pointer; }
+  .chip[aria-pressed="true"] { background:var(--brand); color:#fff; border-color:var(--brand); }
+  .panel { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:16px; margin-bottom:14px; }
+  .tiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:12px; margin-bottom:14px; }
+  .tile { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:14px 16px; }
+  .tile .k { color:var(--muted); font-size:12.5px; }
+  .tile .v { font-size:28px; font-weight:800; letter-spacing:-.6px; margin-top:2px; font-variant-numeric:tabular-nums; }
+  .legend { display:flex; gap:14px; flex-wrap:wrap; color:var(--muted); font-size:12.5px; margin:8px 0 10px; }
+  .legend i { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:6px; vertical-align:-1px; }
+  .split { display:flex; height:14px; gap:2px; border-radius:4px; overflow:hidden; margin-top:10px; }
+  .split span { display:block; height:100%; }
+  .chart { position:relative; }
+  .chart svg { display:block; width:100%; height:auto; overflow:visible; }
+  .chart text { fill:var(--muted); font:11px Inter, sans-serif; }
+  .tip { position:absolute; pointer-events:none; background:var(--surface); border:1px solid var(--border); box-shadow:0 6px 18px rgba(0,0,0,.14);
+         border-radius:10px; padding:8px 10px; font-size:12.5px; white-space:nowrap; opacity:0; transition:opacity .1s; z-index:3; }
+  .tip b { font-weight:700; }
+  .tip .row { display:flex; align-items:center; gap:6px; }
+  .tip i { width:8px; height:8px; border-radius:2px; display:inline-block; }
+  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+  th, td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--grid); vertical-align:middle; }
+  th { color:var(--muted); font-weight:600; font-size:12px; cursor:pointer; user-select:none; white-space:nowrap; }
+  th.num, td.num { text-align:right; }
+  td.day { white-space:nowrap; }
+  td.stop { color:var(--muted); max-width:180px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .badge { display:inline-grid; place-items:center; min-width:34px; height:24px; padding:0 7px; border-radius:7px; font-weight:800; font-size:12.5px; }
+  .minibar { display:flex; height:8px; gap:2px; width:110px; border-radius:3px; overflow:hidden; }
+  .minibar span { display:block; height:100%; }
+  .scroll { overflow-x:auto; }
+  .issue { color:var(--late); font-weight:600; }
+  .ok { color:var(--ok-text); font-weight:600; }
+  .empty { color:var(--muted); padding:20px 0; text-align:center; }
+  footer { color:var(--muted); font-size:12px; margin-top:18px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <a class="back" href="/">← Harta</a>
+    <h1>Punctualitate</h1>
+    <div class="chips" role="group" aria-label="Perioada">
+      <button class="chip" data-range="0" aria-pressed="true">Azi</button>
+      <button class="chip" data-range="1">Ieri</button>
+      <button class="chip" data-range="7">Ultimele 7 zile</button>
+    </div>
+  </header>
+
+  <div class="tiles" id="tiles"></div>
+
+  <section class="panel">
+    <h2>Pe ore</h2>
+    <div class="sub">Ce parte din trecerile prin stații au fost la timp, devreme sau târziu, în fiecare oră.</div>
+    <div class="legend"><span><i style="background:var(--ok)"></i>la timp (−1 … +3 min)</span><span><i style="background:var(--early)"></i>devreme (peste 1 min)</span><span><i style="background:var(--late)"></i>târziu (peste 3 min)</span></div>
+    <div class="chart" id="hours"></div>
+  </section>
+
+  <section class="panel">
+    <h2>Pe linii</h2>
+    <div class="sub">Apasă pe un cap de coloană ca să sortezi. „Cea mai întârziată stație” = stația cu întârzierea mediană cea mai mare.</div>
+    <div class="scroll"><table id="routes"></table></div>
+  </section>
+
+  <section class="panel">
+    <h2>Calitatea datelor</h2>
+    <div class="sub">Verificarea de noapte, pentru ziua precedentă: cât de des trimit autobuzele poziția și cât de bine le urmărim.</div>
+    <div class="scroll"><table id="quality"></table></div>
+  </section>
+
+  <footer>Demo neoficial. Măsurat de Transit TGM din pozițiile GPS publice ale autobuzelor (Transport Local SA), comparate cu orarul publicat.
+    O trecere = momentul în care un autobuz pleacă dintr-o stație. „La timp” = între 1 min mai devreme și 3 min mai târziu decât orarul.</footer>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
+<script>
+const sb = supabase.createClient('https://bsnolotunngmugfkmjzr.supabase.co', 'sb_publishable_acvyzE58MMrcjtctZiXpgQ_0goCTuOt');
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const fmtMin = (s) => s == null ? '–' : (s < 0 ? '−' : s >= 30 ? '+' : '') + (Math.abs(s) < 60 ? Math.round(Math.abs(s)) + ' s' : (Math.abs(s) / 60).toFixed(1).replace('.', ',') + ' min');
+const pct = (x) => x == null ? '–' : (+x).toFixed(1).replace('.', ',') + '%';
+const num = (x) => x == null ? '–' : (+x).toLocaleString('ro-RO');
+function bucharestDay(offset) {
+  const d = new Date(Date.now() - offset * 86400000);
+  return d.toLocaleDateString('sv-SE', { timeZone: 'Europe/Bucharest' }); // YYYY-MM-DD
+}
+function inkOn(hex) { // text alb sau negru pe culoarea liniei
+  const h = (hex || '#94A3B8').replace('#', ''); const [r, g, b] = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255)
+    .map((c) => c <= .03928 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4);
+  return .2126 * r + .7152 * g + .0722 * b > .4 ? '#0b0b0b' : '#fff';
+}
+
+let range = 0, routeRows = [], sortKey = 'pct_on_time', sortDir = 1;
+
+async function load() {
+  const from = bucharestDay(range === 7 ? 7 : range), to = bucharestDay(range === 7 ? 1 : range);
+  const [rep, hrs] = await Promise.all([
+    sb.rpc('punctuality_report', { p_from: from, p_to: to }),
+    sb.rpc('punctuality_by_hour', { p_from: from, p_to: to }),
+  ]);
+  routeRows = (rep.data ?? []).filter((r) => r.passages > 0);
+  renderTiles(routeRows);
+  renderHours(hrs.data ?? []);
+  renderRoutes();
+}
+
+function renderTiles(rows) {
+  const n = rows.reduce((s, r) => s + r.passages, 0);
+  const w = (k) => n ? rows.reduce((s, r) => s + (+r[k]) * r.passages, 0) / n : null;
+  const med = rows.length ? [...rows].sort((a, b) => a.median_delay_s - b.median_delay_s)[Math.floor(rows.length / 2)].median_delay_s : null;
+  const on = w('pct_on_time'), early = w('pct_early'), late = w('pct_late');
+  const tiles = document.getElementById('tiles');
+  if (!n) { tiles.innerHTML = '<div class="tile" style="grid-column:1/-1"><div class="empty">Încă nu sunt treceri măsurate pentru perioada aleasă.</div></div>'; return; }
+  tiles.innerHTML = `
+    <div class="tile" style="grid-column:span 2"><div class="k">La timp</div><div class="v">${pct(on)}</div>
+      <div class="split" role="img" aria-label="la timp ${pct(on)}, devreme ${pct(early)}, târziu ${pct(late)}">
+        <span style="width:${on}%;background:var(--ok)"></span><span style="width:${early}%;background:var(--early)"></span><span style="width:${late}%;background:var(--late)"></span></div>
+      <div class="legend" style="margin-bottom:0"><span><i style="background:var(--ok)"></i>la timp ${pct(on)}</span><span><i style="background:var(--early)"></i>devreme ${pct(early)}</span><span><i style="background:var(--late)"></i>târziu ${pct(late)}</span></div></div>
+    <div class="tile"><div class="k">Întârziere mediană</div><div class="v">${fmtMin(med)}</div></div>
+    <div class="tile"><div class="k">Treceri prin stații măsurate</div><div class="v">${num(n)}</div></div>
+    <div class="tile"><div class="k">Linii</div><div class="v">${rows.length}</div></div>`;
+}
+
+function renderHours(rows) {
+  const el = document.getElementById('hours');
+  rows = rows.filter((r) => r.passages >= 20);
+  if (!rows.length) { el.innerHTML = '<div class="empty">Nicio oră cu destule treceri.</div>'; return; }
+  const W = 960, H = 240, L = 34, B = 22, T = 6, step = (W - L) / rows.length, bw = Math.min(30, step * .62);
+  const y = (p) => T + (H - T - B) * (1 - p / 100);
+  let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Punctualitate pe ore">`;
+  for (const g of [0, 25, 50, 75, 100])
+    svg += `<line x1="${L}" x2="${W}" y1="${y(g)}" y2="${y(g)}" stroke="${g ? css('--grid') : css('--axis')}" stroke-width="1"/><text x="${L - 6}" y="${y(g) + 4}" text-anchor="end">${g}%</text>`;
+  rows.forEach((r, i) => {
+    const x = L + i * step + (step - bw) / 2;
+    // de jos în sus: la timp, devreme, târziu; 2 px între segmente
+    let base = 100; const segs = [['--ok', +r.pct_on_time], ['--early', +r.pct_early], ['--late', +r.pct_late]];
+    let yb = y(0);
+    segs.forEach(([c, v], k) => {
+      if (v <= 0) return;
+      const h = (H - T - B) * v / 100, top = yb - h, gap = k ? 2 : 0;
+      const hh = Math.max(0, h - gap), last = segs.slice(k + 1).every(([, w]) => w <= 0);
+      svg += last
+        ? `<path d="M${x},${yb - gap} V${top + 4} Q${x},${top} ${x + 4},${top} H${x + bw - 4} Q${x + bw},${top} ${x + bw},${top + 4} V${yb - gap} Z" fill="var(${c})"/>`
+        : `<rect x="${x}" y="${top}" width="${bw}" height="${hh}" fill="var(${c})"/>`;
+      yb = top;
+    });
+    svg += `<text x="${x + bw / 2}" y="${H - 6}" text-anchor="middle">${r.hour}</text>`;
+    svg += `<rect class="hit" data-i="${i}" x="${L + i * step}" y="0" width="${step}" height="${H - B}" fill="transparent"/>`;
+  });
+  svg += '</svg><div class="tip" id="hourTip"></div>';
+  el.innerHTML = svg;
+  const tip = el.querySelector('#hourTip');
+  el.querySelectorAll('.hit').forEach((h) => {
+    h.addEventListener('pointerenter', () => {
+      const r = rows[+h.dataset.i];
+      tip.innerHTML = `<b>${String(r.hour).padStart(2, '0')}:00–${String(r.hour).padStart(2, '0')}:59</b> · ${num(r.passages)} treceri
+        <div class="row"><i style="background:var(--ok)"></i>la timp ${pct(r.pct_on_time)}</div>
+        <div class="row"><i style="background:var(--early)"></i>devreme ${pct(r.pct_early)}</div>
+        <div class="row"><i style="background:var(--late)"></i>târziu ${pct(r.pct_late)}</div>
+        <div>întârziere mediană ${fmtMin(r.median_delay_s)}</div>`;
+      const box = el.getBoundingClientRect(), hb = h.getBoundingClientRect();
+      const left = Math.min(Math.max(0, hb.left - box.left + hb.width / 2 - 90), box.width - 190);
+      tip.style.left = left + 'px'; tip.style.top = '4px'; tip.style.opacity = 1;
+    });
+    h.addEventListener('pointerleave', () => { tip.style.opacity = 0; });
+  });
+}
+
+const COLS = [
+  ['route_short_name', 'Linia', false], ['passages', 'Treceri', true], ['trips_observed', 'Curse urmărite', true],
+  ['pct_on_time', 'La timp', true], ['median_delay_s', 'Întârziere mediană', true], ['p90_delay_s', 'Întârziere p90', true],
+  ['worst_stop', 'Cea mai întârziată stație', false],
+];
+function renderRoutes() {
+  const t = document.getElementById('routes');
+  if (!routeRows.length) { t.innerHTML = '<tr><td class="empty">Fără date.</td></tr>'; return; }
+  const rows = [...routeRows].sort((a, b) => {
+    const x = a[sortKey], y = b[sortKey];
+    if (sortKey === 'route_short_name') return sortDir * String(x).localeCompare(String(y), 'ro', { numeric: true });
+    return sortDir * ((+x || 0) - (+y || 0));
+  });
+  t.innerHTML = `<thead><tr>${COLS.map(([k, l, n]) => `<th class="${n ? 'num' : ''}" data-k="${k}">${l}${sortKey === k ? (sortDir > 0 ? ' ↑' : ' ↓') : ''}</th>`).join('')}</tr></thead>
+    <tbody>${rows.map((r) => `<tr>
+      <td><span class="badge" style="background:${esc(r.route_color)};color:${inkOn(r.route_color)}">${esc(r.route_short_name)}</span></td>
+      <td class="num">${num(r.passages)}</td>
+      <td class="num">${num(r.trips_observed)}${r.trips_scheduled ? ` <span class="sub">/ ${num(r.trips_scheduled)}</span>` : ''}</td>
+      <td class="num"><div style="display:flex;align-items:center;gap:8px;justify-content:flex-end">${pct(r.pct_on_time)}
+        <div class="minibar" title="la timp ${pct(r.pct_on_time)} · devreme ${pct(r.pct_early)} · târziu ${pct(r.pct_late)}">
+          <span style="width:${r.pct_on_time}%;background:var(--ok)"></span><span style="width:${r.pct_early}%;background:var(--early)"></span><span style="width:${r.pct_late}%;background:var(--late)"></span></div></div></td>
+      <td class="num">${fmtMin(r.median_delay_s)}</td>
+      <td class="num">${fmtMin(r.p90_delay_s)}</td>
+      <td class="stop" title="${esc(r.worst_stop)}">${esc(r.worst_stop ?? '–')}</td></tr>`).join('')}</tbody>`;
+  t.querySelectorAll('th').forEach((th) => th.onclick = () => {
+    const k = th.dataset.k; sortDir = sortKey === k ? -sortDir : 1; sortKey = k; renderRoutes();
+  });
+}
+
+async function loadQuality() {
+  const { data } = await sb.from('quality_daily').select('*').order('day', { ascending: false }).limit(7);
+  const t = document.getElementById('quality');
+  if (!data?.length) { t.innerHTML = '<tr><td class="empty">Prima verificare rulează la noapte (03:50).</td></tr>'; return; }
+  t.innerHTML = `<thead><tr><th>Ziua</th><th class="num">Autobuze</th><th class="num">Interval GPS</th><th class="num">Pauze &gt; 60 s</th>
+      <th class="num">Stații înregistrate</th><th class="num">Curse pe mai multe autobuze</th><th class="num">Eroare ETA 10–20 min</th><th>Probleme</th></tr></thead>
+    <tbody>${data.map((d) => { const m = d.metrics; return `<tr>
+      <td class="day">${new Date(d.day + 'T12:00:00').toLocaleDateString('ro-RO', { weekday: 'short', day: 'numeric', month: 'short' })}</td>
+      <td class="num">${num(m.gps?.autobuze)}</td>
+      <td class="num">${m.gps?.interval_median_s ?? '–'} s</td>
+      <td class="num">${pct(m.gps?.pauze_60s_pct)}</td>
+      <td class="num">${pct(m.potrivire?.statii_inregistrate_pct)}</td>
+      <td class="num">${pct(m.potrivire?.mai_multe_autobuze_pct)}</td>
+      <td class="num">${m.eta?.['10-20 min'] != null ? Math.round(m.eta['10-20 min']) + ' s' : '–'}</td>
+      <td>${d.issues?.length ? `<span class="issue">⚠ ${d.issues.map(esc).join(' · ')}</span>` : '<span class="ok">✓ în regulă</span>'}</td></tr>`; }).join('')}</tbody>`;
+}
+
+document.querySelectorAll('.chip').forEach((b) => b.onclick = () => {
+  document.querySelectorAll('.chip').forEach((x) => x.setAttribute('aria-pressed', x === b));
+  range = +b.dataset.range; load();
+});
+load(); loadQuality();
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => load());
+</script>
+</body>
+</html>
