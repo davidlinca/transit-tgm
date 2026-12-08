@@ -53,12 +53,37 @@ final class AppState {
     var following = false
     /// Stația selectată (card cu sosirile).
     var selectedStop: Platform?
-    /// Doar o linie pe hartă (din căutare): autobuzele ei + traseul.
-    var lineFilter: RouteInfo?
+    /// Doar o linie pe hartă (din căutare): un singur sens (Tur/Retur) – traseul, stațiile ca puncte, autobuzele lui.
+    private(set) var lineFilter: RouteInfo?
+    private(set) var linePatterns: [RoutePattern] = []
+    var lineDirection = 0
+
+    /// Sensurile liniei: pentru fiecare direcție, varianta principală (cele mai multe curse).
+    var lineDirections: [RoutePattern] {
+        Dictionary(grouping: linePatterns, by: \.direction_id).values
+            .compactMap { ps in ps.max { (($0.is_main ?? false) ? 1 : 0, $0.trips ?? 0) < (($1.is_main ?? false) ? 1 : 0, $1.trips ?? 0) } }
+            .sorted { $0.direction_id < $1.direction_id }
+    }
+    var currentPattern: RoutePattern? { lineDirections.first { $0.direction_id == lineDirection } ?? lineDirections.first }
+
+    func select(line r: RouteInfo?) {
+        lineFilter = r
+        linePatterns = []
+        lineDirection = 0
+        selectedVehicleID = nil
+        following = false
+        selectedStop = nil
+        guard let r else { return }
+        Task { @MainActor in
+            if let p: [RoutePattern] = try? await API.rpc("route_patterns", ["p_route_id": r.route_id]), lineFilter?.route_id == r.route_id {
+                linePatterns = p
+            }
+        }
+    }
 
     /// Din „Aproape”: du-mă la autobuz (îl urmărește) sau, dacă nu e live, la stație.
     func show(departure d: Departure, line: NearbyLine) {
-        lineFilter = nil
+        select(line: nil)
         if let v = d.vehicle_id, d.source == "gps" {
             selectedStop = nil
             selectedVehicleID = v

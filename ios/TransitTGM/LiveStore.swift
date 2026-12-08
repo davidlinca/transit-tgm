@@ -9,6 +9,7 @@ struct Vehicle: Decodable, Identifiable, Equatable {
     let route_color: String?
     let route_text_color: String?
     let shape_id: String?
+    let direction_id: Int?
     let headsign: String?
     let lat: Double
     let lon: Double

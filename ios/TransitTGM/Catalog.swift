@@ -21,6 +21,23 @@ struct Platform: Decodable, Identifiable, Hashable {
     var id: String { platform_id }
 }
 
+/// Un sens al liniei (din `route_patterns`): traseul și stațiile în ordine.
+struct RoutePattern: Decodable, Identifiable, Hashable {
+    struct Stop: Decodable, Hashable { let seq: Int; let name: String; let along_m: Double?; let stop_id: String?; let platform_id: String? }
+    let direction_id: Int
+    let shape_id: String
+    let is_main: Bool?
+    let trips: Int?
+    let headsign: String?
+    let from_name: String?
+    let to_name: String?
+    let coords: [[Double]]?
+    let stops: [Stop]?
+    var id: String { shape_id }
+    /// „spre Plopilor” – destinația sensului.
+    var toward: String { to_name ?? headsign ?? (direction_id == 0 ? "Tur" : "Retur") }
+}
+
 /// Liniile și stațiile (se schimbă rar): o dată pe zi de la server, altfel din cache-ul telefonului.
 @Observable
 final class CatalogStore {
@@ -94,7 +111,7 @@ struct SearchSheet: View {
                     Section("Linii") {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 56), spacing: 10)], spacing: 10) {
                             ForEach(lines) { r in
-                                Button { app.lineFilter = r; app.selectedStop = nil; app.selectedVehicleID = nil; app.tab = .map; dismiss() } label: {
+                                Button { app.select(line: r); app.tab = .map; dismiss() } label: {
                                     RouteBadge(label: r.short_name, color: r.display_color, text: r.display_text_color, size: .large)
                                 }
                                 .buttonStyle(.plain)
@@ -106,7 +123,7 @@ struct SearchSheet: View {
                 if !stops.isEmpty {
                     Section("Stații") {
                         ForEach(stops) { p in
-                            Button { app.selectedStop = p; app.lineFilter = nil; app.selectedVehicleID = nil; app.tab = .map; dismiss() } label: {
+                            Button { app.select(line: nil); app.selectedStop = p; app.selectedVehicleID = nil; app.tab = .map; dismiss() } label: {
                                 HStack(spacing: 12) {
                                     Image(systemName: "mappin.circle.fill").font(.title2).foregroundStyle(Color.brand)
                                     VStack(alignment: .leading, spacing: 2) {

@@ -48,6 +48,7 @@ struct MapScreen: View {
 
             VStack(spacing: 10) {
                 topBar
+                if app.lineFilter != nil, app.lineDirections.count > 1 { directionPicker }
                 HStack { Spacer(); mapButtons }
                 Spacer()
                 bottomPanel
@@ -73,25 +74,46 @@ struct MapScreen: View {
             }
             .buttonStyle(.plain).background(.regularMaterial, in: Circle()).accessibilityLabel("Setări")
 
-            Button { showSearch = true } label: {
-                HStack(spacing: 10) {
-                    if let r = app.lineFilter {
-                        RouteBadge(label: r.short_name, color: r.display_color, text: r.display_text_color, size: .small)
-                        Text("Linia \(r.short_name)").font(.body.weight(.semibold))
-                        Spacer()
-                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-                            .onTapGesture { app.lineFilter = nil }
-                    } else {
-                        Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                        Text("Caută stație sau linie").foregroundStyle(.secondary)
-                        Spacer()
+            HStack(spacing: 10) {
+                Button { showSearch = true } label: {
+                    HStack(spacing: 10) {
+                        if let r = app.lineFilter {
+                            RouteBadge(label: r.short_name, color: r.display_color, text: r.display_text_color, size: .small)
+                            Text("Linia \(r.short_name)").font(.body.weight(.semibold))
+                        } else {
+                            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                            Text("Caută stație sau linie").foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 0)
                     }
+                    .frame(maxWidth: .infinity, minHeight: 46)
+                    .contentShape(Rectangle())
                 }
-                .padding(.horizontal, 16).frame(height: 46)
-                .background(.regularMaterial, in: Capsule())
+                .buttonStyle(.plain)
+                if app.lineFilter != nil {
+                    Button { app.select(line: nil) } label: {
+                        Image(systemName: "xmark.circle.fill").font(.title3).foregroundStyle(.secondary).frame(width: 36, height: 46)
+                    }
+                    .buttonStyle(.plain).accessibilityLabel("Toate liniile")
+                }
             }
-            .buttonStyle(.plain)
+            .padding(.leading, 16).padding(.trailing, app.lineFilter == nil ? 16 : 4)
+            .background(.regularMaterial, in: Capsule())
         }
+    }
+
+    // Tur / Retur: un singur sens pe hartă (traseu + stații + autobuze), ca la Tranzy.
+    private var directionPicker: some View {
+        @Bindable var app = app
+        return Picker("Sens", selection: $app.lineDirection) {
+            ForEach(app.lineDirections) { p in
+                Text("\(p.direction_id == 0 ? "Tur" : "Retur") · spre \(p.toward)").tag(p.direction_id)
+            }
+        }
+        .pickerStyle(.segmented)
+        .padding(4)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .sensoryFeedback(.selection, trigger: app.lineDirection)
     }
 
     // Straturi, 2D/3D, locația mea (dreapta, sub căutare) – ca la Google Maps.
@@ -139,7 +161,8 @@ struct MapScreen: View {
 
     private var liveCount: Int {
         guard let r = app.lineFilter else { return live.vehicles.values.filter { $0.route_id != nil }.count }
-        return live.vehicles.values.filter { $0.route_id == r.route_id }.count
+        let dir = app.currentPattern?.direction_id
+        return live.vehicles.values.filter { $0.route_id == r.route_id && (dir == nil || $0.direction_id == dir) }.count
     }
 }
 
@@ -263,9 +286,9 @@ struct TransitMapView: UIViewRepresentable {
             map.setContentInset(UIEdgeInsets(top: 0, left: 0, bottom: bottomInset, right: 0), animated: true, completionHandler: nil)
         }
         if locateTick != c.lastLocateTick { c.lastLocateTick = locateTick; c.locateMe() }
-        c.setStops(showStops ? catalog.platforms : [])
+        c.setStops(showStops && app.lineFilter == nil ? catalog.platforms : [])
         c.set3D(is3D)
-        c.setLine(app.lineFilter, shapes: live.shapes)
+        c.setLine(app.lineFilter, pattern: app.currentPattern, platforms: catalog.platforms, shapes: live.shapes)
         c.focusStop(app.selectedStop)
         c.cameraFollow(app.following ? app.selectedVehicleID : nil)
     }
@@ -286,7 +309,8 @@ struct TransitMapView: UIViewRepresentable {
         private var stops: [Platform] = []
         private var stopsKey = ""
         private var threeD = false
-        private var lineID: String?
+        private var lineKey: String?
+        private var lineStops: [Platform] = []
         private var focusedStop: String?
         /// Cine controlează camera acum (un singur proprietar, ca la Uber).
         private enum CameraOwner: Equatable { case user, follow(String), myLocation }
@@ -325,6 +349,31 @@ struct TransitMapView: UIViewRepresentable {
             line.lineWidth = zoom([11: 3, 16: 6])
             line.lineJoin = NSExpression(forConstantValue: "round"); line.lineCap = NSExpression(forConstantValue: "round")
             style.addLayer(line)
+
+            // Stațiile sensului ales: puncte pe traseu (capetele mai mari), cu nume
+            let lsSrc = MLNShapeSource(identifier: "line-stops", shape: nil, options: nil)
+            style.addSource(lsSrc)
+            for (id, end) in [("line-stop-dot", false), ("line-stop-end", true)] {    // capetele de linie: puncte mai mari
+                let d = MLNCircleStyleLayer(identifier: id, source: lsSrc)
+                d.predicate = NSPredicate(format: end ? "end == YES" : "end == NO")
+                d.circleRadius = end ? zoom([11: 5, 16: 8]) : zoom([11: 3, 16: 5.5])
+                d.circleColor = NSExpression(forConstantValue: darkMap ? UIColor(white: 0.12, alpha: 1) : UIColor.white)
+                d.circleStrokeColor = NSExpression(format: "CAST(color, 'UIColor')")
+                d.circleStrokeWidth = zoom([11: 2, 16: 3])
+                d.circlePitchAlignment = NSExpression(forConstantValue: "map")
+                style.addLayer(d)
+            }
+            let lsName = MLNSymbolStyleLayer(identifier: "line-stop-name", source: lsSrc)
+            lsName.text = NSExpression(forKeyPath: "name")
+            lsName.textFontNames = NSExpression(forConstantValue: ["Noto Sans Regular"])
+            lsName.textFontSize = zoom([13: 10, 16: 12])
+            lsName.textAnchor = NSExpression(forConstantValue: "left")
+            lsName.textOffset = NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: 0.9, dy: 0)))
+            lsName.textColor = NSExpression(forConstantValue: darkMap ? UIColor(white: 0.9, alpha: 1) : UIColor(white: 0.2, alpha: 1))
+            lsName.textHaloColor = NSExpression(forConstantValue: darkMap ? UIColor.black : UIColor.white)
+            lsName.textHaloWidth = NSExpression(forConstantValue: 1.5)
+            lsName.minimumZoomLevel = 13.5
+            style.addLayer(lsName)
 
             // Stațiile (de aproape)
             let stopSrc = MLNShapeSource(identifier: "stops", shape: nil, options: nil)
@@ -387,7 +436,7 @@ struct TransitMapView: UIViewRepresentable {
 
             // după schimbarea stilului: refacem datele straturilor
             stopsKey = ""; setStops(stops)
-            lineID = "#"; setLine(app.lineFilter, shapes: live.shapes)
+            lineKey = "#"; setLine(app.lineFilter, pattern: app.currentPattern, platforms: linePlatforms, shapes: live.shapes, refit: false)
             if threeD { threeD = false; set3D(true) }
             startLoops()
         }
@@ -404,30 +453,52 @@ struct TransitMapView: UIViewRepresentable {
             })
         }
 
-        func setLine(_ r: RouteInfo?, shapes: ShapeStore) {
-            guard r?.route_id != lineID, let src = map?.style?.source(withIdentifier: "route") as? MLNShapeSource else { return }
-            lineID = r?.route_id
-            guard let r else { src.shape = nil; return }
-            let feats: [MLNPolylineFeature] = shapes.shapes(forRoute: r.route_id).map { s in
-                var c = s.coords
-                let f = MLNPolylineFeature(coordinates: &c, count: UInt(c.count))
-                f.attributes = ["color": r.display_color ?? "#0F766E"]; return f
+        /// Linia aleasă: DOAR sensul ales – traseul (varianta aliniată la stradă, dacă o avem), stațiile ca puncte,
+        /// harta încadrată pe traseu. Autobuzele se filtrează în `frame` după linie + sens.
+        func setLine(_ r: RouteInfo?, pattern: RoutePattern?, platforms: [Platform], shapes: ShapeStore, refit: Bool = true) {
+            linePlatforms = platforms
+            let key = r.map { "\($0.route_id)|\(pattern?.shape_id ?? "-")|\(shapes.shapes.count)|\(platforms.count)" }
+            guard key != lineKey, let style = map?.style,
+                  let src = style.source(withIdentifier: "route") as? MLNShapeSource,
+                  let stopSrc = style.source(withIdentifier: "line-stops") as? MLNShapeSource else { return }
+            lineKey = key
+            guard let r, let pattern else { src.shape = nil; stopSrc.shape = nil; lineStops = []; return }
+            let color = r.display_color ?? "#0F766E"
+            var coords: [CLLocationCoordinate2D] = shapes.shapes[pattern.shape_id]?.coords
+                ?? (pattern.coords ?? []).compactMap { $0.count >= 2 ? CLLocationCoordinate2D(latitude: $0[1], longitude: $0[0]) : nil }
+            guard coords.count > 1 else { src.shape = nil; stopSrc.shape = nil; return }
+            let lineF = MLNPolylineFeature(coordinates: &coords, count: UInt(coords.count))
+            lineF.attributes = ["color": color]
+            src.shape = lineF
+
+            // stațiile: coordonatele peronului (partea corectă a străzii); altfel punctul de pe traseu
+            let byID = Dictionary(platforms.map { ($0.platform_id, $0) }, uniquingKeysWith: { a, _ in a })
+            let shape = RouteShape(lonLat: coords.map { [$0.longitude, $0.latitude] })
+            let list = pattern.stops ?? []
+            lineStops = list.compactMap { s in
+                if let pid = s.platform_id, let p = byID[pid] { return p }
+                guard let a = s.along_m else { return nil }
+                let c = shape.point(at: a).0
+                return Platform(platform_id: s.platform_id ?? "\(pattern.shape_id)#\(s.seq)", stop_id: s.stop_id, name: s.name,
+                                lat: c.latitude, lon: c.longitude, routes: nil, toward: pattern.toward)
             }
-            src.shape = MLNShapeCollectionFeature(shapes: feats)
-            if feats.isEmpty { lineID = nil; return }     // traseele încă se încarcă → reîncercăm la următoarea actualizare
-            // arată toată linia
-            if let map, let first = feats.first {
-                var b = first.overlayBounds
-                for f in feats.dropFirst() {
-                    let o = f.overlayBounds
-                    b.sw.latitude = min(b.sw.latitude, o.sw.latitude); b.sw.longitude = min(b.sw.longitude, o.sw.longitude)
-                    b.ne.latitude = max(b.ne.latitude, o.ne.latitude); b.ne.longitude = max(b.ne.longitude, o.ne.longitude)
-                }
-                camera = .user
-                map.setVisibleCoordinateBounds(b, edgePadding: UIEdgeInsets(top: 140, left: 40, bottom: 40 + map.contentInset.bottom, right: 70), animated: true, completionHandler: nil)
-            }
+            stopSrc.shape = MLNShapeCollectionFeature(shapes: lineStops.enumerated().map { i, p in
+                let f = MLNPointFeature(); f.coordinate = .init(latitude: p.lat, longitude: p.lon)
+                f.attributes = ["id": p.platform_id, "name": p.name, "color": color, "end": i == 0 || i == lineStops.count - 1]
+                return f
+            })
             redrawUntil = CACurrentMediaTime() + 1
+            // încadrăm traseul doar când se schimbă linia sau sensul (nu la fiecare reîncărcare de date)
+            let fitKey = key?.split(separator: "|").prefix(2).joined(separator: "|")
+            guard refit, let map, lineFitted != fitKey else { return }
+            lineFitted = fitKey
+            camera = .user
+            map.setVisibleCoordinateBounds(lineF.overlayBounds,
+                                           edgePadding: UIEdgeInsets(top: 190, left: 40, bottom: 40 + map.contentInset.bottom, right: 70),
+                                           animated: true, completionHandler: nil)
         }
+        private var lineFitted: String?
+        private var linePlatforms: [Platform] = []
 
         /// 3D: hartă înclinată + clădiri ridicate (din datele OpenMapTiles).
         func set3D(_ on: Bool) {
@@ -513,11 +584,12 @@ struct TransitMapView: UIViewRepresentable {
             lastFrame = t
             let now = Date().timeIntervalSince1970 + (t - CACurrentMediaTime())
             let sel = app.selectedVehicleID, only = app.lineFilter?.route_id
+            let onlyDir = only == nil ? nil : app.currentPattern?.direction_id
             let vb = map.visibleCoordinateBounds
             let padLat = (vb.ne.latitude - vb.sw.latitude) * 0.25, padLon = (vb.ne.longitude - vb.sw.longitude) * 0.25
             var features: [MLNPointFeature] = []
             for (id, v) in live.vehicles {
-                if let only, v.route_id != only, id != sel { continue }      // doar linia aleasă
+                if let only, id != sel, v.route_id != only || (onlyDir != nil && v.direction_id != onlyDir) { continue }  // doar linia + sensul ales
                 guard let p = live.motion.pose(id, now: now) else { continue }
                 let c = p.coordinate
                 guard id == sel || (c.latitude > vb.sw.latitude - padLat && c.latitude < vb.ne.latitude + padLat
@@ -592,8 +664,9 @@ struct TransitMapView: UIViewRepresentable {
                     camera = .user
                     map.setCenter(pose.coordinate, zoomLevel: max(map.zoomLevel, 15.5), animated: true)
                 }
-            } else if let hit = map.visibleFeatures(in: rect, styleLayerIdentifiers: ["stop-dot", "stop-name"]).first,
-                      let id = hit.attribute(forKey: "id") as? String, let stop = stops.first(where: { $0.platform_id == id }) {
+            } else if let hit = map.visibleFeatures(in: rect, styleLayerIdentifiers: ["line-stop-dot", "line-stop-end", "line-stop-name", "stop-dot", "stop-name"]).first,
+                      let id = hit.attribute(forKey: "id") as? String,
+                      let stop = lineStops.first(where: { $0.platform_id == id }) ?? stops.first(where: { $0.platform_id == id }) {
                 app.selectedVehicleID = nil; app.following = false
                 app.selectedStop = stop
             } else {
