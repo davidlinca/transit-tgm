@@ -162,6 +162,7 @@ var Motion = (() => {
     PLAYBACK_DELAY_S: () => PLAYBACK_DELAY_S,
     TUNING: () => TUNING,
     buildShape: () => buildShape,
+    monotoneAt: () => monotoneAt,
     walkProfile: () => walkProfile
   });
   var PLAYBACK_DELAY_S = 18;
@@ -170,30 +171,33 @@ var Motion = (() => {
   var FOLLOW_RATE = 6;
   var CATCHUP_MAX_MPS = 35;
   var SNAP_AFTER_PAUSE_MS = 3e3;
-  var TELEPORT_M = 1200;
   var MAX_SPEED = 20;
   var MAX_OFF_ROUTE_M = 45;
   var MAX_HEADING_DIFF = 75;
   var SNAP_BACK_M = 120;
+  var LAG_DEFAULT_S = 16;
+  var LAG_MIN_S = 8;
   var MAX_PREDICT_S = 120;
   var DEFAULT_SPEED = 6;
   var TUNING = {
-    gain: 0.15,
-    // 1/s: cât de repede se închide diferența când ținta e înainte (≈ 7 s)
-    gainBehind: 0.05,
-    // 1/s: când autobuzul de pe ecran e înaintea țintei – încetinește, nu se oprește brusc
-    accel: 1.2,
+    gain: 0.8,
+    // 1/s: cât de strâns urmărește autobuzul de pe ecran traiectoria redată (ținta e deja lină)
+    gainBehind: 0.3,
+    // 1/s: dacă e înaintea țintei (după o predicție), încetinește treptat
+    accel: 1.5,
     // m/s² accelerare maximă pe ecran (ca un autobuz)
-    decel: 1.2,
+    decel: 2.5,
     // m/s² frânare maximă pe ecran
-    maxSpeed: 14,
-    // m/s (~50 km/h): recuperarea nu mai „țâșnește”
-    snapM: 250,
-    // diferență mai mare: mutăm direct (după o pauză lungă a GPS-ului)
-    confidentS: 15,
-    // după atâtea secunde fără GPS, predicția poate înainta mai prudent…
-    lateFactor: 1
-    // … cu acest factor (1 = nu; simularea n-a arătat un câștig)
+    maxSpeed: 17,
+    // m/s (~60 km/h)
+    snapM: 600,
+    // diferență mai mare înainte: mutăm direct
+    catchupSpeed: 25,
+    // m/s: după o pauză lungă a GPS-ului (> 100 m de recuperat) – alunecă repede, nu sare
+    lagQ: 0.8,
+    // cuantila intervalului dintre poziții folosită pentru întârziere
+    lagMax: 22
+    // s – simulare: 22 s → ~3 blocări/oră; 18 s → ~15/oră; 30 s → ~1,5/oră, dar 125 m în urmă
   };
   var angleDiff = (a, b) => Math.abs(((a - b) % 360 + 540) % 360 - 180);
   function buildShape(coords, routeId = null) {
@@ -257,6 +261,32 @@ var Motion = (() => {
     }
     return pos;
   }
+  var quantile = (xs, q) => {
+    if (!xs.length) return 0;
+    const a = [...xs].sort((x, y) => x - y);
+    return a[Math.min(a.length - 1, Math.floor(q * a.length))];
+  };
+  function monotoneAt(h, t) {
+    const n = h.length;
+    if (n === 1 || t <= h[0].t) return [h[0].along, 0];
+    if (t >= h[n - 1].t) return [h[n - 1].along, 0];
+    let k = 0;
+    while (k < n - 2 && h[k + 1].t <= t) k++;
+    const sec = (i) => (h[i + 1].along - h[i].along) / Math.max(1e-3, (h[i + 1].t - h[i].t) / 1e3);
+    const slope = (i) => {
+      if (i === 0) return sec(0);
+      if (i === n - 1) return sec(n - 2);
+      const a = sec(i - 1), b = sec(i);
+      return a <= 0 || b <= 0 ? 0 : 2 * a * b / (a + b);
+    };
+    const hS = (h[k + 1].t - h[k].t) / 1e3 || 1e-3;
+    const u = (t - h[k].t) / 1e3 / hS;
+    const y0 = h[k].along, y1 = h[k + 1].along, m0 = slope(k), m1 = slope(k + 1);
+    const u2 = u * u, u3 = u2 * u;
+    const val = (2 * u3 - 3 * u2 + 1) * y0 + (u3 - 2 * u2 + u) * hS * m0 + (-2 * u3 + 3 * u2) * y1 + (u3 - u2) * hS * m1;
+    const der = ((6 * u2 - 6 * u) * y0 + (3 * u2 - 4 * u + 1) * hS * m0 + (-6 * u2 + 6 * u) * y1 + (3 * u2 - 2 * u) * hS * m1) / hS;
+    return [val, Math.max(0, der)];
+  }
   var metersBetween = (a, b) => Math.hypot((b[0] - a[0]) * 111320 * Math.cos(a[1] * Math.PI / 180), (b[1] - a[1]) * 111320);
   var MotionEngine = class {
     constructor() {
@@ -297,6 +327,10 @@ var Motion = (() => {
         return len > 0 ? Math.min(MAX_SPEED, len / Math.max(5, run - dwell)) : 0;
       });
       this.profiles.set(shapeId, { at, speed, dwell: stops.map(([, , d]) => d) });
+    }
+    /** Cât de în urmă e redat autobuzul (s) – pentru simulare și depanare. */
+    lagSeconds(id) {
+      return this.states.get(id)?.lag ?? null;
     }
     /** Poziția afișată acum (pentru „du-mă la autobuz”). */
     position(id) {
@@ -347,19 +381,29 @@ var Motion = (() => {
           vel: [0, 0],
           free: m ? [] : [{ t: v.gpsTime, pos: p }],
           history: m ? [{ t: v.gpsTime, along: m.proj.along }] : [],
-          movedAt: v.gpsTime
+          movedAt: v.gpsTime,
+          lag: LAG_DEFAULT_S,
+          lagTarget: LAG_DEFAULT_S,
+          intervals: [],
+          latencies: [Math.max(0, ((v.receivedAt ?? Date.now()) - v.gpsTime) / 1e3)]
         });
         return;
       }
       const dt = Math.max(0.5, (v.gpsTime - prev.gpsTime) / 1e3);
+      prev.intervals.push(dt);
+      prev.latencies.push(Math.max(0, ((v.receivedAt ?? Date.now()) - v.gpsTime) / 1e3));
+      if (prev.intervals.length > 10) prev.intervals.shift();
+      if (prev.latencies.length > 10) prev.latencies.shift();
+      prev.lagTarget = Math.max(LAG_MIN_S, Math.min(TUNING.lagMax, quantile(prev.intervals, TUNING.lagQ) + quantile(prev.latencies, 0.8) + 1));
       if (m && m.shapeId === prev.shapeId && m.proj.along >= prev.along - SNAP_BACK_M) {
         const measured = Math.max(0, (m.proj.along - prev.along) / dt);
         if (m.proj.along - prev.along > 5) prev.movedAt = v.gpsTime;
         const target = gpsSpeed != null ? 0.5 * measured + 0.5 * gpsSpeed : measured;
         prev.speed = Math.min(MAX_SPEED, 0.35 * prev.speed + 0.65 * target);
         prev.along = Math.max(prev.along - 30, m.proj.along);
-        prev.history.push({ t: v.gpsTime, along: prev.along });
-        if (prev.history.length > 6) prev.history.shift();
+        const lastH = prev.history[prev.history.length - 1];
+        prev.history.push({ t: v.gpsTime, along: Math.max(lastH?.along ?? 0, m.proj.along) });
+        if (prev.history.length > 10) prev.history.shift();
       } else if (m) {
         const pt = pointAt(this.shapes.get(m.shapeId), m.proj.along);
         Object.assign(prev, {
@@ -403,58 +447,49 @@ var Motion = (() => {
         const shape = s.shapeId ? this.shapes.get(s.shapeId) : void 0;
         if (shape) {
           const end = shape.cum[shape.cum.length - 1];
-          const tDisp = now - PLAYBACK_DELAY_S * 1e3;
+          s.lag += Math.max(-0.3 * dt, Math.min(0.3 * dt, s.lagTarget - s.lag));
+          const tDisp = now - s.lag * 1e3;
           const h = s.history;
           const prof = s.shapeId ? this.profiles.get(s.shapeId) : void 0;
-          let target;
-          if (prof && h.length) {
-            const last = h[h.length - 1];
-            const age = Math.min(MAX_PREDICT_S, Math.max(0, (now - last.t) / 1e3));
-            const still = Math.max(0, (last.t - s.movedAt) / 1e3);
-            const T = TUNING;
-            const eff = (a) => a <= T.confidentS ? a : T.confidentS + (a - T.confidentS) * T.lateFactor;
-            const fb = s.speed || DEFAULT_SPEED;
-            target = Math.min(end, walkProfile(prof, last.along, eff(age), still, fb));
-            const vTarget = Math.max(0, Math.min(end, walkProfile(prof, last.along, eff(age + 1), still, fb)) - target);
-            const gap2 = target - s.shownAlong;
-            if (snap || Math.abs(gap2) > T.snapM) {
-              s.shownAlong = target;
-              s.shownSpeed = vTarget;
-            } else {
-              const want = Math.max(0, Math.min(T.maxSpeed, vTarget + (gap2 >= 0 ? T.gain : T.gainBehind) * gap2));
-              const dv = want - s.shownSpeed;
-              s.shownSpeed += Math.max(-T.decel * dt, Math.min(T.accel * dt, dv));
-              s.shownAlong = Math.min(end, s.shownAlong + Math.max(0, s.shownSpeed) * dt);
-            }
-            const pt2 = pointAt(shape, s.shownAlong);
-            s.shownPos = pt2.pos;
-            bearing = pt2.bearing;
-            const delta2 = ((bearing - s.shownBearing) % 360 + 540) % 360 - 180;
-            s.shownBearing = (s.shownBearing + delta2 * Math.min(1, dt * 4) + 360) % 360;
-            out.set(id, { lon: s.shownPos[0], lat: s.shownPos[1], bearing: s.shownBearing });
-            continue;
-          } else if (!h.length || tDisp <= h[0].t) target = h[0]?.along ?? s.along;
-          else if (tDisp >= h[h.length - 1].t) {
-            const extra = Math.min(MAX_EXTRAPOLATE_S, (tDisp - h[h.length - 1].t) / 1e3);
-            const dist = s.speed > 1 ? s.speed * EXTRAPOLATE_TAU_S * (1 - Math.exp(-extra / EXTRAPOLATE_TAU_S)) : 0;
-            target = Math.min(end, h[h.length - 1].along + dist);
+          const T = TUNING;
+          let target, vTarget;
+          const last = h[h.length - 1];
+          if (!last) {
+            target = s.along;
+            vTarget = 0;
+          } else if (tDisp <= last.t) {
+            [target, vTarget] = monotoneAt(h, tDisp);
           } else {
-            let k = 0;
-            while (k < h.length - 2 && h[k + 1].t <= tDisp) k++;
-            const f = (tDisp - h[k].t) / (h[k + 1].t - h[k].t || 1);
-            target = h[k].along + f * (h[k + 1].along - h[k].along);
+            const age = Math.min(MAX_PREDICT_S, (tDisp - last.t) / 1e3);
+            const still = Math.max(0, (last.t - s.movedAt) / 1e3);
+            const fb = s.speed || DEFAULT_SPEED;
+            if (prof) {
+              target = walkProfile(prof, last.along, age, still, fb);
+              vTarget = Math.max(0, walkProfile(prof, last.along, Math.min(MAX_PREDICT_S, age + 1), still, fb) - target);
+            } else {
+              const tau = EXTRAPOLATE_TAU_S, sp = s.speed > 1 ? s.speed : 0, ag = Math.min(MAX_EXTRAPOLATE_S, age);
+              target = last.along + sp * tau * (1 - Math.exp(-ag / tau));
+              vTarget = ag < MAX_EXTRAPOLATE_S ? sp * Math.exp(-ag / tau) : 0;
+            }
           }
+          target = Math.min(end, target);
           const gap = target - s.shownAlong;
-          if (snap || gap < -SNAP_BACK_M || gap > TELEPORT_M) s.shownAlong = target;
-          else if (gap > 0) {
-            s.shownAlong += Math.min(gap, gap * Math.min(1, dt * FOLLOW_RATE), CATCHUP_MAX_MPS * dt);
+          if (snap || gap > T.snapM || gap < -SNAP_BACK_M) {
+            s.shownAlong = target;
+            s.shownSpeed = vTarget;
+          } else {
+            const cap = gap > 100 ? T.catchupSpeed : T.maxSpeed;
+            const want = Math.max(0, Math.min(cap, vTarget + (gap >= 0 ? T.gain : T.gainBehind) * gap));
+            s.shownSpeed += Math.max(-T.decel * dt, Math.min(T.accel * dt, want - s.shownSpeed));
+            s.shownAlong = Math.min(end, s.shownAlong + Math.max(0, s.shownSpeed) * dt);
           }
           const pt = pointAt(shape, s.shownAlong);
           s.shownPos = pt.pos;
           bearing = pt.bearing;
         } else {
           const f = s.free;
-          const tDisp = now - PLAYBACK_DELAY_S * 1e3;
+          s.lag += Math.max(-0.3 * dt, Math.min(0.3 * dt, s.lagTarget - s.lag));
+          const tDisp = now - s.lag * 1e3;
           let want = s.target;
           if (f.length) {
             if (tDisp <= f[0].t) want = f[0].pos;

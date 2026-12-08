@@ -7,11 +7,14 @@
  * 3. Autobuzul NU merge niciodată înapoi pe ecran: dacă GPS-ul rămâne în urma predicției (frânare, stație),
  *    autobuzul așteaptă. Doar o diferență mare (cursă nouă, eroare) mută autobuzul direct.
  * 4. Fără traseu: mișcare liniară, continuă, spre poziția nouă (nu „încetinește și se oprește”).
- * 5. Cu profilul traseului (motion_profiles): autobuzul e afișat ACUM, nu cu 18 s în urmă – merge după viteza
- *    obișnuită pe fiecare porțiune și stă în stații cât stă de obicei; fiecare poziție GPS nouă îl corectează.
- *    Test pe date istorice (8 dec): la 10 s după ultimul GPS e în medie la 24 m de poziția reală (față de 71 m
- *    cât e în urmă redarea cu întârziere), iar într-o pauză GPS de 60 s la 76 m (față de 183 m).
- *    Fără profil pentru traseu → redarea cu întârziere de mai jos.
+ * 5. (v3, 8 dec) Redare din buffer, ca la aplicațiile de transport și ride-sharing: autobuzul e afișat cu o mică
+ *    întârziere, adaptivă pe vehicul (cât să avem aproape mereu următoarea poziție GPS reală: ~16–22 s la feed-ul
+ *    din Târgu Mureș, unde pozițiile vin la 9–21 s). Între poziții reale merge pe o curbă monotonă (frânează
+ *    înainte de opriri, accelerează după), deci tot ce se vede s-a întâmplat de fapt – fără corecții și fără salturi.
+ *    Doar când GPS-ul întârzie peste buffer, continuă după profilul traseului (viteză pe porțiuni + opriri în
+ *    stații) până vine poziția, apoi recuperează lin. Simulare pe curse reale (scripts/sim-motion.ts): ~3 blocări
+ *    pe oră (față de 13–58 la variantele cu predicție), la ~3 m de traiectoria reală din momentul redat.
+ *    ETA-urile rămân în timp real (calculate pe server), harta arată mișcarea reală cu ~20 s întârziere.
  * Aceeași logică e inclusă (compilată) în web/index.html.
  */
 
@@ -51,6 +54,10 @@ interface State {
   shownBearing: number;
   history: { t: number; along: number }[]; // pozițiile GPS recente pe traseu
   movedAt: number; // ora GPS a ultimei deplasări > 5 m (pentru cât a stat deja în stație)
+  lag: number; // s – cât de în urmă redăm (adaptiv, vezi LAG_*)
+  lagTarget: number;
+  intervals: number[]; // s între ultimele poziții GPS
+  latencies: number[]; // s de la poziția GPS până a ajuns la noi
   // fără traseu: mișcare liniară
   target: LonLat;
   vel: [number, number]; // grade/s
@@ -77,6 +84,10 @@ const MAX_SPEED = 20; // m/s
 const MAX_OFF_ROUTE_M = 45;
 const MAX_HEADING_DIFF = 75; // grade
 const SNAP_BACK_M = 120; // peste atât în urmă → mutăm direct (cursă nouă / eroare)
+/** Întârzierea de redare, adaptivă pe autobuz: intervalul obișnuit dintre pozițiile lui GPS (cuantila 80%) +
+ *  cât le ia să ajungă la noi + 1 s. Feed-ul din Târgu Mureș: ~12 s între poziții, ~3 s până ajung (8 dec). */
+const LAG_DEFAULT_S = 16;
+const LAG_MIN_S = 8;
 const MAX_PREDICT_S = 120; // mai mult de atât fără GPS: nu mai ghicim, autobuzul așteaptă (și apare șters)
 const DEFAULT_SPEED = 6; // m/s, pe porțiunile fără profil
 
@@ -88,14 +99,15 @@ const DEFAULT_SPEED = 6; // m/s, pe porțiunile fără profil
  * recuperează treptat: ~13 blocări pe oră, 0 s peste 54 km/h; eroare mediană 54 m (redarea cu 18 s întârziere: 87 m).
  */
 export const TUNING = {
-  gain: 0.15,        // 1/s: cât de repede se închide diferența când ținta e înainte (≈ 7 s)
-  gainBehind: 0.05,  // 1/s: când autobuzul de pe ecran e înaintea țintei – încetinește, nu se oprește brusc
-  accel: 1.2,        // m/s² accelerare maximă pe ecran (ca un autobuz)
-  decel: 1.2,        // m/s² frânare maximă pe ecran
-  maxSpeed: 14,      // m/s (~50 km/h): recuperarea nu mai „țâșnește”
-  snapM: 250,        // diferență mai mare: mutăm direct (după o pauză lungă a GPS-ului)
-  confidentS: 15,    // după atâtea secunde fără GPS, predicția poate înainta mai prudent…
-  lateFactor: 1,     // … cu acest factor (1 = nu; simularea n-a arătat un câștig)
+  gain: 0.8,         // 1/s: cât de strâns urmărește autobuzul de pe ecran traiectoria redată (ținta e deja lină)
+  gainBehind: 0.3,   // 1/s: dacă e înaintea țintei (după o predicție), încetinește treptat
+  accel: 1.5,        // m/s² accelerare maximă pe ecran (ca un autobuz)
+  decel: 2.5,        // m/s² frânare maximă pe ecran
+  maxSpeed: 17,      // m/s (~60 km/h)
+  snapM: 600,        // diferență mai mare înainte: mutăm direct
+  catchupSpeed: 25,  // m/s: după o pauză lungă a GPS-ului (> 100 m de recuperat) – alunecă repede, nu sare
+  lagQ: 0.8,         // cuantila intervalului dintre poziții folosită pentru întârziere
+  lagMax: 22,        // s – simulare: 22 s → ~3 blocări/oră; 18 s → ~15/oră; 30 s → ~1,5/oră, dar 125 m în urmă
 };
 
 const angleDiff = (a: number, b: number) => Math.abs(((((a - b) % 360) + 540) % 360) - 180);
@@ -164,6 +176,40 @@ export function walkProfile(p: Profile, a0: number, h: number, stillS: number, f
   return pos;
 }
 
+const quantile = (xs: number[], q: number) => {
+  if (!xs.length) return 0;
+  const a = [...xs].sort((x, y) => x - y);
+  return a[Math.min(a.length - 1, Math.floor(q * a.length))];
+};
+
+/**
+ * Curbă monotonă (Fritsch–Carlson) prin pozițiile reale: poziție și viteză la momentul t. Trece exact prin fiecare
+ * poziție GPS, nu merge niciodată înapoi, iar viteza se schimbă continuu – autobuzul frânează înainte de o oprire
+ * și accelerează după, în loc să meargă cu viteză constantă și să se oprească brusc (cum dă interpolarea liniară).
+ * Aceeași metodă e folosită în cercetare pentru reconstituirea traiectoriilor de autobuz din GPS rar.
+ */
+export function monotoneAt(h: { t: number; along: number }[], t: number): [number, number] {
+  const n = h.length;
+  if (n === 1 || t <= h[0].t) return [h[0].along, 0];
+  if (t >= h[n - 1].t) return [h[n - 1].along, 0];
+  let k = 0;
+  while (k < n - 2 && h[k + 1].t <= t) k++;
+  const sec = (i: number) => (h[i + 1].along - h[i].along) / Math.max(0.001, (h[i + 1].t - h[i].t) / 1000);
+  const slope = (i: number) => {
+    if (i === 0) return sec(0);
+    if (i === n - 1) return sec(n - 2);
+    const a = sec(i - 1), b = sec(i);
+    return a <= 0 || b <= 0 ? 0 : (2 * a * b) / (a + b); // medie armonică: fără depășiri, deci monoton
+  };
+  const hS = (h[k + 1].t - h[k].t) / 1000 || 0.001;
+  const u = (t - h[k].t) / 1000 / hS;
+  const y0 = h[k].along, y1 = h[k + 1].along, m0 = slope(k), m1 = slope(k + 1);
+  const u2 = u * u, u3 = u2 * u;
+  const val = (2 * u3 - 3 * u2 + 1) * y0 + (u3 - 2 * u2 + u) * hS * m0 + (-2 * u3 + 3 * u2) * y1 + (u3 - u2) * hS * m1;
+  const der = ((6 * u2 - 6 * u) * y0 + (3 * u2 - 4 * u + 1) * hS * m0 + (-6 * u2 + 6 * u) * y1 + (3 * u2 - 2 * u) * hS * m1) / hS;
+  return [val, Math.max(0, der)];
+}
+
 const metersBetween = (a: LonLat, b: LonLat) =>
   Math.hypot((b[0] - a[0]) * 111_320 * Math.cos((a[1] * Math.PI) / 180), (b[1] - a[1]) * 111_320);
 
@@ -176,6 +222,7 @@ export interface MotionInput {
   bearing: number | null;
   shapeId: string | null;
   routeId?: string | null;
+  receivedAt?: number; // ms – când a ajuns poziția la noi (implicit: acum); pentru întârzierea de redare adaptivă
 }
 
 export class MotionEngine {
@@ -219,6 +266,11 @@ export class MotionEngine {
       return len > 0 ? Math.min(MAX_SPEED, len / Math.max(5, run - dwell)) : 0;
     });
     this.profiles.set(shapeId, { at, speed, dwell: stops.map(([, , d]) => d) });
+  }
+
+  /** Cât de în urmă e redat autobuzul (s) – pentru simulare și depanare. */
+  lagSeconds(id: string): number | null {
+    return this.states.get(id)?.lag ?? null;
   }
 
   /** Poziția afișată acum (pentru „du-mă la autobuz”). */
@@ -275,11 +327,21 @@ export class MotionEngine {
         free: m ? [] : [{ t: v.gpsTime, pos: p }],
         history: m ? [{ t: v.gpsTime, along: m.proj.along }] : [],
         movedAt: v.gpsTime,
+        lag: LAG_DEFAULT_S,
+        lagTarget: LAG_DEFAULT_S,
+        intervals: [],
+        latencies: [Math.max(0, ((v.receivedAt ?? Date.now()) - v.gpsTime) / 1000)],
       });
       return;
     }
 
     const dt = Math.max(0.5, (v.gpsTime - prev.gpsTime) / 1000);
+    // întârzierea de redare: cât să stăm în urmă ca să avem aproape mereu următoarea poziție reală
+    prev.intervals.push(dt);
+    prev.latencies.push(Math.max(0, ((v.receivedAt ?? Date.now()) - v.gpsTime) / 1000));
+    if (prev.intervals.length > 10) prev.intervals.shift();
+    if (prev.latencies.length > 10) prev.latencies.shift();
+    prev.lagTarget = Math.max(LAG_MIN_S, Math.min(TUNING.lagMax, quantile(prev.intervals, TUNING.lagQ) + quantile(prev.latencies, 0.8) + 1));
     if (m && m.shapeId === prev.shapeId && m.proj.along >= prev.along - SNAP_BACK_M) {
       // Pe același traseu: viteza din deplasare + GPS
       const measured = Math.max(0, (m.proj.along - prev.along) / dt);
@@ -288,8 +350,10 @@ export class MotionEngine {
       prev.speed = Math.min(MAX_SPEED, 0.35 * prev.speed + 0.65 * target);
       prev.along = Math.max(prev.along - 30, m.proj.along); // ignorăm micile „tremurături” înapoi ale GPS-ului
       // Autobuzul afișat e prea în urmă (ex. a stat ascuns) → îl aducem direct
-      prev.history.push({ t: v.gpsTime, along: prev.along });
-      if (prev.history.length > 6) prev.history.shift();
+      // istoricul e monoton: pe traseu autobuzul nu merge înapoi (tremuratul GPS-ului la oprire e ignorat)
+      const lastH = prev.history[prev.history.length - 1];
+      prev.history.push({ t: v.gpsTime, along: Math.max(lastH?.along ?? 0, m.proj.along) });
+      if (prev.history.length > 10) prev.history.shift();
     } else if (m) {
       // Traseu nou sau cursă nouă (capăt de linie) → mutăm direct, fără să „alunece” înapoi pe tot traseul
       const pt = pointAt(this.shapes.get(m.shapeId)!, m.proj.along);
@@ -335,65 +399,52 @@ export class MotionEngine {
       const shape = s.shapeId ? this.shapes.get(s.shapeId) : undefined;
       if (shape) {
         const end = shape.cum[shape.cum.length - 1];
-        const tDisp = now - PLAYBACK_DELAY_S * 1000;
+        // întârzierea se apropie lin de ținta ei (altfel timpul redat ar sări)
+        s.lag += Math.max(-0.3 * dt, Math.min(0.3 * dt, s.lagTarget - s.lag));
+        const tDisp = now - s.lag * 1000;
         const h = s.history;
         const prof = s.shapeId ? this.profiles.get(s.shapeId) : undefined;
-        let target: number;
-        if (prof && h.length) {
-          // predicție: de la ultima poziție GPS, cât ar fi mers de atunci după profil
-          const last = h[h.length - 1];
-          const age = Math.min(MAX_PREDICT_S, Math.max(0, (now - last.t) / 1000));
-          const still = Math.max(0, (last.t - s.movedAt) / 1000);
-          const T = TUNING;
-          // după confidentS fără GPS, timpul „prezis” curge mai încet: autobuzul poate fi la semafor sau în trafic
-          const eff = (a: number) => (a <= T.confidentS ? a : T.confidentS + (a - T.confidentS) * T.lateFactor);
-          const fb = s.speed || DEFAULT_SPEED;
-          target = Math.min(end, walkProfile(prof, last.along, eff(age), still, fb));
-          const vTarget = Math.max(0, Math.min(end, walkProfile(prof, last.along, eff(age + 1), still, fb)) - target);
-          const gap = target - s.shownAlong;
-          if (snap || Math.abs(gap) > T.snapM) {
-            s.shownAlong = target;
-            s.shownSpeed = vTarget;
-          } else {
-            const want = Math.max(0, Math.min(T.maxSpeed, vTarget + (gap >= 0 ? T.gain : T.gainBehind) * gap));
-            const dv = want - s.shownSpeed;
-            s.shownSpeed += Math.max(-T.decel * dt, Math.min(T.accel * dt, dv));
-            s.shownAlong = Math.min(end, s.shownAlong + Math.max(0, s.shownSpeed) * dt);
-          }
-          const pt = pointAt(shape, s.shownAlong);
-          s.shownPos = pt.pos;
-          bearing = pt.bearing;
-          const delta = ((((bearing - s.shownBearing) % 360) + 540) % 360) - 180;
-          s.shownBearing = (s.shownBearing + delta * Math.min(1, dt * 4) + 360) % 360;
-          out.set(id, { lon: s.shownPos[0], lat: s.shownPos[1], bearing: s.shownBearing });
-          continue;
-        } else if (!h.length || tDisp <= h[0].t) target = h[0]?.along ?? s.along;
-        else if (tDisp >= h[h.length - 1].t) {
-          const extra = Math.min(MAX_EXTRAPOLATE_S, (tDisp - h[h.length - 1].t) / 1000);
-          // viteză care scade exponențial: distanța = v·τ·(1 − e^(−t/τ))
-          const dist = s.speed > 1 ? s.speed * EXTRAPOLATE_TAU_S * (1 - Math.exp(-extra / EXTRAPOLATE_TAU_S)) : 0;
-          target = Math.min(end, h[h.length - 1].along + dist);
+        const T = TUNING;
+        let target: number, vTarget: number;
+        const last = h[h.length - 1];
+        if (!last) { target = s.along; vTarget = 0; }
+        else if (tDisp <= last.t) {
+          // normal: redăm traiectoria reală dintre două poziții GPS, pe curba monotonă
+          [target, vTarget] = monotoneAt(h, tDisp);
         } else {
-          let k = 0;
-          while (k < h.length - 2 && h[k + 1].t <= tDisp) k++;
-          const f = (tDisp - h[k].t) / (h[k + 1].t - h[k].t || 1);
-          target = h[k].along + f * (h[k + 1].along - h[k].along);
+          // bufferul s-a golit (GPS întârziat): continuăm după profil, cu oprirea în stații, până vine poziția
+          const age = Math.min(MAX_PREDICT_S, (tDisp - last.t) / 1000);
+          const still = Math.max(0, (last.t - s.movedAt) / 1000);
+          const fb = s.speed || DEFAULT_SPEED;
+          if (prof) {
+            target = walkProfile(prof, last.along, age, still, fb);
+            vTarget = Math.max(0, walkProfile(prof, last.along, Math.min(MAX_PREDICT_S, age + 1), still, fb) - target);
+          } else {
+            const tau = EXTRAPOLATE_TAU_S, sp = s.speed > 1 ? s.speed : 0, ag = Math.min(MAX_EXTRAPOLATE_S, age);
+            target = last.along + sp * tau * (1 - Math.exp(-ag / tau));
+            vTarget = ag < MAX_EXTRAPOLATE_S ? sp * Math.exp(-ag / tau) : 0;
+          }
         }
+        target = Math.min(end, target);
         const gap = target - s.shownAlong;
-        if (snap || gap < -SNAP_BACK_M || gap > TELEPORT_M) s.shownAlong = target; // eroare mare / prea în urmă: mutăm direct
-        else if (gap > 0) {
-          // urmărește lin ținta, dar niciodată mai repede de CATCHUP_MAX_MPS: după o pauză lungă a GPS-ului
-          // autobuzul recuperează vizibil, nu „sare”
-          s.shownAlong += Math.min(gap, gap * Math.min(1, dt * FOLLOW_RATE), CATCHUP_MAX_MPS * dt);
+        if (snap || gap > T.snapM || gap < -SNAP_BACK_M) {
+          s.shownAlong = target;
+          s.shownSpeed = vTarget;
+        } else {
+          // urmărire cu viteză care se schimbă lin (accelerare / frânare limitate, ca la un autobuz)
+          const cap = gap > 100 ? T.catchupSpeed : T.maxSpeed;
+          const want = Math.max(0, Math.min(cap, vTarget + (gap >= 0 ? T.gain : T.gainBehind) * gap));
+          s.shownSpeed += Math.max(-T.decel * dt, Math.min(T.accel * dt, want - s.shownSpeed));
+          s.shownAlong = Math.min(end, s.shownAlong + Math.max(0, s.shownSpeed) * dt);
         }
-        // gap ≤ 0: nu mergem înapoi, așteptăm
         const pt = pointAt(shape, s.shownAlong);
         s.shownPos = pt.pos;
         bearing = pt.bearing;
       } else {
-        // redare cu întârziere: poziția de acum PLAYBACK_DELAY_S, interpolată între două poziții GPS reale
+        // redare cu întârziere: poziția de acum `lag` secunde, interpolată între două poziții GPS reale
         const f = s.free;
-        const tDisp = now - PLAYBACK_DELAY_S * 1000;
+        s.lag += Math.max(-0.3 * dt, Math.min(0.3 * dt, s.lagTarget - s.lag));
+        const tDisp = now - s.lag * 1000;
         let want: LonLat = s.target;
         if (f.length) {
           if (tDisp <= f[0].t) want = f[0].pos;

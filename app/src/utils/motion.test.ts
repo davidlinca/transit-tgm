@@ -45,42 +45,44 @@ assert.ok(Math.abs(at(165) - v * (165 - PLAYBACK_DELAY_S)) < 60, `nu a recuperat
   for (const t of [36, 48, 60, 72, 84]) f2(t);                         // date sosite cât tabul era în fundal
   const back = e2.frame(T0 + 90_000).get('b')!;                        // primul cadru după 60 s
   const m2 = (back.lon - 24.55) * 111320 * Math.cos((46.54 * Math.PI) / 180);
-  const want = v * (90 - PLAYBACK_DELAY_S);
+  const want = v * (90 - (e2.lagSeconds('b') ?? PLAYBACK_DELAY_S));
   assert.ok(Math.abs(m2 - want) < 15, `după revenire: ${m2.toFixed(0)} m, așteptat ~${want} m`);
 }
-// cu profil: autobuz care merge 8 m/s între stații la 300 m și stă 20 s în fiecare; GPS la 12 s, ajunge cu 3 s întârziere
+// redare din buffer: autobuz care merge 8 m/s între stații la 300 m și stă 20 s în fiecare; GPS la 12 s, ajunge
+// cu 3 s întârziere. Pe ecran trebuie să reproducă mișcarea reală (cu întârzierea de redare), fără să meargă înapoi
+// și fără să stea pe loc cât autobuzul real (în momentul redat) merge.
 {
-  const truth = (t: number) => { // poziția reală (m) la t secunde
+  const truth = (t: number) => {
     const cycle = 300 / 8 + 20, k = Math.floor(t / cycle), r = t - k * cycle;
     return k * 300 + Math.min(300, r * 8);
   };
   const L = 3000, n = 400;
   const line: [number, number][] = Array.from({ length: n + 1 }, (_, i) => [lonAt((L * i) / n), 46.54]);
   const stops: [number, number, number][] = Array.from({ length: 11 }, (_, k) => [(k * 300) / L, k === 0 ? 0 : 300 / 8 + 20, 20]);
-  const run = (withProfile: boolean) => {
-    const e3 = new MotionEngine();
-    e3.addShape('p', line, 'r');
-    if (withProfile) e3.setProfile('p', stops);
-    const errs: number[] = []; let back = 0, prevM = -1;
-    for (let ms = 0; ms <= 300_000; ms += 100) {
-      const t = ms / 1000;
-      // poziția GPS de la momentul t − 3 s sosește acum (la fiecare 12 s)
-      if (t >= 3 && Math.abs(((t - 3) % 12)) < 1e-9) e3.update({ id: 'b', lon: lonAt(truth(t - 3)), lat: 46.54, gpsTime: T0 + (t - 3) * 1000, speedKmh: null, bearing: null, shapeId: 'p', routeId: 'r' });
-      const q = e3.frame(T0 + ms).get('b');
-      if (!q || t < 20) continue;
-      const m = (q.lon - 24.55) * 111320 * Math.cos((46.54 * Math.PI) / 180);
-      errs.push(Math.abs(m - truth(t)));
-      if (prevM >= 0 && m < prevM - 0.5) back++;
-      prevM = m;
-    }
-    errs.sort((a, b) => a - b);
-    return { med: errs[Math.floor(errs.length / 2)], p90: errs[Math.floor(errs.length * 0.9)], back };
-  };
-  const withP = run(true), without = run(false);
-  assert.ok(withP.back === 0, `cu profil merge înapoi (${withP.back} cadre)`);
-  assert.ok(withP.med < without.med / 2, `profilul nu ajută: ${withP.med.toFixed(0)} m vs ${without.med.toFixed(0)} m`);
-  assert.ok(withP.med < 25, `eroare mediană cu profil prea mare: ${withP.med.toFixed(1)} m`);
-  console.log(`motion.test profil: eroare mediană ${withP.med.toFixed(1)} m (p90 ${withP.p90.toFixed(0)}) vs ${without.med.toFixed(1)} m fără profil`);
+  const e3 = new MotionEngine();
+  e3.addShape('p', line, 'r');
+  e3.setProfile('p', stops);
+  const errs: number[] = []; let back = 0, prevM = -1, still = 0, truthMoved = 0, freezes = 0;
+  for (let ms = 0; ms <= 300_000; ms += 100) {
+    const t = ms / 1000;
+    if (t >= 3 && Math.abs((t - 3) % 12) < 1e-9)
+      e3.update({ id: 'b', lon: lonAt(truth(t - 3)), lat: 46.54, gpsTime: T0 + (t - 3) * 1000, speedKmh: null, bearing: null, shapeId: 'p', routeId: 'r', receivedAt: T0 + ms });
+    const q = e3.frame(T0 + ms).get('b');
+    if (!q || t < 40) continue;
+    const lag = e3.lagSeconds('b')!;
+    const m = (q.lon - 24.55) * 111320 * Math.cos((46.54 * Math.PI) / 180);
+    errs.push(Math.abs(m - truth(t - lag)));
+    if (prevM >= 0 && m < prevM - 0.5) back++;
+    if (prevM >= 0 && m - prevM < 0.03) { still += 0.1; truthMoved += truth(t - lag) - truth(t - lag - 0.1); }
+    else { if (still >= 4 && truthMoved / still > 2) freezes++; still = 0; truthMoved = 0; }
+    prevM = m;
+  }
+  errs.sort((x, y) => x - y);
+  const med = errs[Math.floor(errs.length / 2)];
+  assert.ok(back === 0, `merge înapoi (${back} cadre)`);
+  assert.ok(med < 10, `nu reproduce mișcarea reală: ${med.toFixed(1)} m față de momentul redat`);
+  assert.ok(freezes === 0, `stă pe loc cât autobuzul real merge (${freezes} ori)`);
+  console.log(`motion.test redare: ${med.toFixed(1)} m față de mișcarea reală, întârziere ${e3.lagSeconds('b')!.toFixed(0)} s`);
 }
 // fără traseu (ocol): GPS la 12 s, autobuzul trebuie să meargă continuu, fără opriri de câteva secunde și fără salturi
 {
