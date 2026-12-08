@@ -8,6 +8,7 @@ struct Vehicle: Decodable, Identifiable, Equatable {
     let route_short_name: String?
     let route_color: String?
     let route_text_color: String?
+    let shape_id: String?
     let headsign: String?
     let lat: Double
     let lon: Double
@@ -24,22 +25,31 @@ struct Vehicle: Decodable, Identifiable, Equatable {
     var label: String { route_id == nil ? "–" : (route_short_name ?? "–") }
 }
 
-/// Ține ultimele poziții primite și le dă motorului de mișcare.
+/// Ține datele live. Pozițiile vin prin push (Supabase Realtime, ~10 s pe autobuz); lista completă cu cursa/traseul
+/// potrivit de server (`vehicles_live`) se reia la 30 s – sau la 10 s dacă push-ul nu merge (rezervă).
 @Observable
 final class LiveStore {
     private(set) var vehicles: [String: Vehicle] = [:]
-    private(set) var lastUpdate: Date?
     private(set) var error: String?
-    let motion = MotionEngine()
+    private(set) var isPushLive = false
+    @ObservationIgnored let shapes: ShapeStore
+    @ObservationIgnored let motion: MotionEngine
+    @ObservationIgnored private let realtime = RealtimeClient()
+    /// Ultima poziție GPS pe vehicul (din push) – în afara observării, ca SwiftUI să nu se redeseneze la fiecare mesaj.
+    @ObservationIgnored private(set) var lastGPS: [String: Date] = [:]
 
-    private var task: Task<Void, Never>?
+    init() {
+        let s = ShapeStore(); shapes = s; motion = MotionEngine(shapes: s)
+        realtime.onPosition = { [weak self] p in self?.ingest(p) }
+        realtime.onStatus = { [weak self] live in self?.isPushLive = live }
+    }
+
+    @ObservationIgnored private var task: Task<Void, Never>?
     private let decoder: JSONDecoder = {
         let d = JSONDecoder()
-        let f1 = ISO8601DateFormatter(); f1.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let f2 = ISO8601DateFormatter(); f2.formatOptions = [.withInternetDateTime]
         d.dateDecodingStrategy = .custom { dec in
             let s = try dec.singleValueContainer().decode(String.self)
-            if let x = f1.date(from: s) ?? f2.date(from: s) { return x }
+            if let x = RealtimeClient.parseDate(s) { return x }
             throw DecodingError.dataCorrupted(.init(codingPath: dec.codingPath, debugDescription: "dată invalidă: \(s)"))
         }
         return d
@@ -47,16 +57,30 @@ final class LiveStore {
 
     func start() {
         guard task == nil else { return }
-        motion.resync()   // după o pauză: fără să „recupereze” pe hartă tot ce s-a întâmplat între timp
+        motion.resync()   // după o pauză: autobuzele apar direct la locul lor, fără să „recupereze” pe hartă
+        realtime.start()
         task = Task { [weak self] in
+            if self?.shapes.shapes.isEmpty == true { await self?.shapes.load() }   // traseele: o dată, apoi din cache
             while !Task.isCancelled {
                 await self?.refresh()
-                try? await Task.sleep(for: .seconds(Config.pollSeconds))
+                let wait: Double = (self?.isPushLive ?? false) ? 30 : 10
+                try? await Task.sleep(for: .seconds(wait))
             }
         }
     }
 
-    func stop() { task?.cancel(); task = nil }
+    func stop() { task?.cancel(); task = nil; realtime.stop() }
+
+    private func ingest(_ p: RealtimeClient.Position) {
+        guard let v = vehicles[p.id] else { return }          // autobuz nou → apare la următoarea listă completă
+        lastGPS[p.id] = p.gpsTime
+        motion.update(id: p.id, lat: p.lat, lon: p.lon, shapeID: v.shape_id, gpsTime: p.gpsTime, receivedAt: Date())
+    }
+
+    func gpsAge(_ id: String) -> TimeInterval {
+        guard let t = lastGPS[id] ?? vehicles[id]?.gps_ts else { return .infinity }
+        return Date().timeIntervalSince(t)
+    }
 
     @MainActor
     func refresh() async {
@@ -72,12 +96,12 @@ final class LiveStore {
             var next: [String: Vehicle] = [:]
             for v in rows {
                 next[v.vehicle_id] = v
-                motion.update(id: v.vehicle_id, lat: v.lat, lon: v.lon, gpsTime: v.gps_ts, receivedAt: now)
+                if (lastGPS[v.vehicle_id] ?? .distantPast) < v.gps_ts { lastGPS[v.vehicle_id] = v.gps_ts }
+                motion.update(id: v.vehicle_id, lat: v.lat, lon: v.lon, shapeID: v.shape_id, gpsTime: v.gps_ts, receivedAt: now)
             }
-            for id in vehicles.keys where next[id] == nil { motion.remove(id: id) }
-            vehicles = next
-            lastUpdate = now
-            error = nil
+            for id in vehicles.keys where next[id] == nil { motion.remove(id: id); lastGPS[id] = nil }
+            if next != vehicles { vehicles = next }
+            if error != nil { error = nil }
         } catch {
             self.error = "Fără conexiune"
         }

@@ -26,6 +26,4 @@ enum Config {
     static let styleLight = URL(string: "https://tiles.openfreemap.org/styles/positron")!
     static let styleDark = URL(string: "https://tiles.openfreemap.org/styles/dark")!
     static let center = (lat: 46.5425, lon: 24.5575)
-    /// Cât de des cerem pozițiile (serverul le primește de la operator la ~10 s).
-    static let pollSeconds: Double = 5
 }
