@@ -38,46 +38,64 @@ struct MapScreen: View {
     @State private var panelHeight: CGFloat = 60
     @State private var showSearch = false
     @State private var showSettings = false
-    @State private var showLine = false
+    @State private var detent: PanelDetent = .small
+    @State private var panelVisible: CGFloat = 0
 
     private var style: MapStyleChoice { MapStyleChoice(rawValue: styleRaw) ?? .auto }
 
+    /// Ce arată panoul glisant: stația aleasă, altfel linia aleasă; autobuzul selectat are cardul lui (fără panou).
+    private var panelKind: String? {
+        if app.selectedVehicleID != nil { return nil }
+        if let s = app.selectedStop { return "stop:" + s.platform_id }
+        if let r = app.lineFilter { return "line:" + r.route_id }
+        return nil
+    }
+
     var body: some View {
+        @Bindable var app = app
         ZStack {
             TransitMapView(styleURL: style.url(dark: scheme == .dark), darkMap: style.isDark(scheme == .dark),
-                           showStops: showStops, showIdle: showIdle, is3D: is3D, locateTick: locateTick, bottomInset: panelHeight)
+                           showStops: showStops, showIdle: showIdle, is3D: is3D, locateTick: locateTick,
+                           bottomInset: panelKind != nil ? panelVisible : panelHeight)
                 .ignoresSafeArea()
 
             VStack(spacing: 10) {
                 topBar
-                if app.lineFilter != nil, app.lineDirections.count > 1 { directionPicker }
                 HStack { Spacer(); mapButtons }
                 Spacer()
-                bottomPanel
-                    .background(GeometryReader { g in Color.clear.preference(key: PanelHeight.self, value: g.size.height) })
+                if panelKind == nil {
+                    bottomPanel
+                        .background(GeometryReader { g in Color.clear.preference(key: PanelHeight.self, value: g.size.height) })
+                }
             }
             .padding(.horizontal, 12)
             .padding(.bottom, 8)
             .animation(.spring(duration: 0.35), value: app.selectedVehicleID)
-            .animation(.spring(duration: 0.35), value: app.selectedStop)
+
+            if let kind = panelKind {
+                BottomPanel(detent: $detent, visibleHeight: $panelVisible,
+                            smallHeight: kind.hasPrefix("stop:") ? 240 : 190) {
+                    if let p = app.selectedStop {
+                        StopPanelContent(platform: p, compact: detent == .small) { app.selectedStop = nil }
+                            .id(p.platform_id)
+                    } else if let r = app.lineFilter {
+                        LineView(route: r, direction: $app.lineDirection, embedded: true,
+                                 onStop: { p in if let p { app.selectedStop = p } },
+                                 onShowMap: nil, onClose: { app.select(line: nil) })
+                            .id(r.route_id)
+                    }
+                }
+                .transition(.move(edge: .bottom))
+                .id(kind)
+            }
         }
+        .animation(.spring(duration: 0.35), value: panelKind)
+        .onChange(of: panelKind) { _, _ in detent = .small }
         .onPreferenceChange(PanelHeight.self) { panelHeight = $0 + 16 }
         .sensoryFeedback(.selection, trigger: app.selectedVehicleID)
         .sensoryFeedback(.selection, trigger: app.selectedStop)
         .sheet(isPresented: $showSearch) { SearchSheet() }
         .sheet(isPresented: $showSettings) { SettingsSheet() }
-        .sheet(isPresented: $showLine) {
-            if let r = app.lineFilter {
-                NavigationStack {
-                    LinePage(route: r) { dir, stop in
-                        app.lineDirection = dir
-                        if let stop { app.selectedStop = stop }
-                        showLine = false
-                    }
-                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Închide") { showLine = false } } }
-                }
-            }
-        }
     }
 
     // Setări + căutare (sus). Când e aleasă o linie, bara arată linia și un „x”.
@@ -89,7 +107,7 @@ struct MapScreen: View {
             .buttonStyle(.plain).background(.regularMaterial, in: Circle()).accessibilityLabel("Setări")
 
             HStack(spacing: 10) {
-                Button { if app.lineFilter != nil { showLine = true } else { showSearch = true } } label: {
+                Button { if app.lineFilter != nil { app.selectedStop = nil; detent = .medium } else { showSearch = true } } label: {
                     HStack(spacing: 10) {
                         if let r = app.lineFilter {
                             RouteBadge(label: r.short_name, color: r.display_color, text: r.display_text_color, size: .small)
@@ -114,20 +132,6 @@ struct MapScreen: View {
             .padding(.leading, 16).padding(.trailing, app.lineFilter == nil ? 16 : 4)
             .background(.regularMaterial, in: Capsule())
         }
-    }
-
-    // Tur / Retur: un singur sens pe hartă (traseu + stații + autobuze), ca la Tranzy.
-    private var directionPicker: some View {
-        @Bindable var app = app
-        return Picker("Sens", selection: $app.lineDirection) {
-            ForEach(app.lineDirections) { p in
-                Text("\(p.direction_id == 0 ? "Tur" : "Retur") · spre \(p.toward)").tag(p.direction_id)
-            }
-        }
-        .pickerStyle(.segmented)
-        .padding(4)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .sensoryFeedback(.selection, trigger: app.lineDirection)
     }
 
     // Straturi, 2D/3D, locația mea (dreapta, sub căutare) – ca la Google Maps.
@@ -164,10 +168,6 @@ struct MapScreen: View {
         return VStack(spacing: 10) {
             if let id = app.selectedVehicleID, let v = live.vehicles[id] {
                 VehicleCard(vehicle: v, following: $app.following) { app.selectedVehicleID = nil; app.following = false }
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            } else if let p = app.selectedStop {
-                StopCard(platform: p) { app.selectedStop = nil }
-                    .id(p.platform_id)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             HStack { StatusPill(count: liveCount, error: live.error, push: live.isPushLive); Spacer() }

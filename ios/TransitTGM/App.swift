@@ -6,6 +6,7 @@ struct TransitTGMApp: App {
     @State private var app = AppState()
     @State private var location = LocationService()
     @State private var catalog = CatalogStore()
+    @State private var favs = FavoritesStore()
     @AppStorage("theme") private var theme = AppTheme.system.rawValue
     @Environment(\.scenePhase) private var scenePhase
 
@@ -16,6 +17,7 @@ struct TransitTGMApp: App {
                 .environment(app)
                 .environment(location)
                 .environment(catalog)
+                .environment(favs)
                 .preferredColorScheme(AppTheme(rawValue: theme)?.scheme)
                 .onAppear { Task { await catalog.load() } }
                 // Datele live (push + listă) doar cât timp harta e pe ecran și aplicația e activă;

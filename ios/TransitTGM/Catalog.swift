@@ -96,6 +96,9 @@ struct SearchSheet: View {
     @Environment(AppState.self) private var app
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
+    /// Mod „alege o stație” (Acasă / Serviciu): fără linii, apăsarea pe o stație o întoarce și închide căutarea.
+    var pickTitle: String? = nil
+    var onPickStop: ((Platform) -> Void)? = nil
 
     private func norm(_ s: String) -> String { s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current) }
 
@@ -120,7 +123,7 @@ struct SearchSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                if !lines.isEmpty {
+                if !lines.isEmpty, onPickStop == nil {
                     Section("Linii") {
                         ForEach(lines) { r in
                             NavigationLink {
@@ -143,7 +146,10 @@ struct SearchSheet: View {
                 if !stops.isEmpty {
                     Section("Stații") {
                         ForEach(stops) { p in
-                            Button { app.select(line: nil); app.selectedStop = p; app.selectedVehicleID = nil; app.tab = .map; dismiss() } label: {
+                            Button {
+                                if let onPickStop { onPickStop(p); dismiss(); return }
+                                app.select(line: nil); app.selectedStop = p; app.selectedVehicleID = nil; app.tab = .map; dismiss()
+                            } label: {
                                 HStack(spacing: 12) {
                                     Image(systemName: "mappin.circle.fill").font(.title2).foregroundStyle(Color.brand)
                                     VStack(alignment: .leading, spacing: 2) {
@@ -158,13 +164,13 @@ struct SearchSheet: View {
                         }
                     }
                 }
-                if lines.isEmpty && stops.isEmpty {
+                if (lines.isEmpty || onPickStop != nil) && stops.isEmpty {
                     ContentUnavailableView.search(text: query)
                 }
             }
             .listStyle(.insetGrouped)
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Stație sau linie")
-            .navigationTitle("Caută")
+            .navigationTitle(pickTitle ?? "Caută")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Închide") { dismiss() } } }
         }

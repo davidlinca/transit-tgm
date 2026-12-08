@@ -124,6 +124,10 @@ struct NearbyScreen: View {
     @State private var lineToShow: RouteInfo?
     @State private var address: String?
     @State private var addressAt: CLLocation?
+    @State private var picking: PickTarget?
+    @Environment(FavoritesStore.self) private var favs
+
+    enum PickTarget: String, Identifiable { case home, work; var id: String { rawValue } }
 
     var body: some View {
         NavigationStack {
@@ -167,6 +171,11 @@ struct NearbyScreen: View {
             .sheet(isPresented: $showSearch) { SearchSheet() }
             .sheet(isPresented: $showSettings) { SettingsSheet() }
             .sheet(isPresented: $showHow) { HowWeCalculate() }
+            .sheet(item: $picking) { t in
+                SearchSheet(pickTitle: t == .home ? "Stația de acasă" : "Stația de la serviciu") { p in
+                    if t == .home { favs.setHome(p) } else { favs.setWork(p) }
+                }
+            }
             .sheet(item: $lineToShow) { r in
                 NavigationStack {
                     LinePage(route: r) { dir, stop in
@@ -203,6 +212,7 @@ struct NearbyScreen: View {
 
     private var list: some View {
         List {
+            FavoritesSection(pickStop: { home in picking = home ? .home : .work }, openLine: { lineToShow = $0 })
             Section {
                 ForEach(store.lines) { line in
                     Button { if let b = Catch.best(line) { app.show(departure: b.0, line: line) } } label: { NearbyRow(line: line) }
@@ -221,6 +231,8 @@ struct NearbyScreen: View {
             } header: {
                 if let a = address, !a.isEmpty {
                     Label("Lângă \(a)", systemImage: "location.fill").textCase(nil).font(.subheadline)
+                } else {
+                    Text("Lângă tine").textCase(nil)
                 }
             } footer: {
                 Text("„live” = după GPS-ul autobuzului; „estimat” = autobuzul e încă pe sensul opus; „orar” = după orarul publicat. Timpul de mers pe jos e estimat.")

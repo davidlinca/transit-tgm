@@ -51,7 +51,8 @@ final class RealtimeClient: NSObject, URLSessionWebSocketDelegate {
         let payload: [String: Any] = ["config": config, "access_token": Config.supabaseKey]
         send(["topic": "realtime:vehicles", "event": "phx_join", "join_ref": "1", "payload": payload])
         lastMessage = Date()
-        DispatchQueue.main.async {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
             self.heartbeat?.invalidate()
             let t = Timer(timeInterval: 25, repeats: true) { [weak self] _ in self?.beat() }
             t.tolerance = 2

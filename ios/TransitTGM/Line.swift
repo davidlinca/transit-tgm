@@ -1,20 +1,39 @@
 import SwiftUI
 import CoreLocation
 
-/// Pagina liniei (după Tranzy, plus ce au ei nu au: autobuzele live între stații).
-/// Sus: linia și destinația, Tur / Retur, „Orar”, „Pe hartă”. Jos: stațiile sensului în ordine, pe o linie
-/// verticală în culoarea liniei, cu autobuzele așezate între stații (numărul mașinii + întârzierea).
+/// Pagina liniei, deschisă din căutare sau de pe „Aproape” (într-un NavigationStack, cu sensul ei propriu).
 struct LinePage: View {
     let route: RouteInfo
     /// Deschide harta: linia + sensul (și, opțional, o stație).
     let onShowMap: (Int, Platform?) -> Void
+    @State private var direction = 0
+    var body: some View {
+        LineView(route: route, direction: $direction, embedded: false, onStop: { onShowMap(direction, $0) },
+                 onShowMap: { onShowMap(direction, nil) }, onClose: nil)
+            .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Linia (după Tranzy, plus ce au ei nu au): Tur / Retur, „Orar”, stațiile în ordine pe o linie verticală în
+/// culoarea liniei, MINUTELE până la fiecare stație (primul autobuz care trece pe acolo – live sau orar) și
+/// autobuzele live așezate între stații (numărul mașinii + întârzierea).
+/// `embedded` = în panoul de pe hartă (cu antetul lui, fără „Pe hartă”; sensul e cel de pe hartă).
+struct LineView: View {
+    let route: RouteInfo
+    @Binding var direction: Int
+    let embedded: Bool
+    let onStop: (Platform?) -> Void
+    let onShowMap: (() -> Void)?
+    let onClose: (() -> Void)?
 
     @Environment(CatalogStore.self) private var catalog
+    @Environment(FavoritesStore.self) private var favs
     @State private var patterns: [RoutePattern] = []
-    @State private var direction = 0
     @State private var buses: [LineBus] = []
+    @State private var etas: [String: LineETA] = [:]
     @State private var showTimetable = false
     @State private var loaded = false
+    @State private var now = Date()
 
     private var directions: [RoutePattern] {
         Dictionary(grouping: patterns, by: \.direction_id).values
@@ -26,9 +45,10 @@ struct LinePage: View {
     var body: some View {
         List {
             Section {
+                if embedded { header }
                 if directions.count > 1 {
                     Picker("Sens", selection: $direction) {
-                        ForEach(directions) { p in Text(p.direction_id == 0 ? "Tur" : "Retur").tag(p.direction_id) }
+                        ForEach(directions) { p in Text("\(p.direction_id == 0 ? "Tur" : "Retur") · spre \(p.toward)").tag(p.direction_id) }
                     }
                     .pickerStyle(.segmented)
                     .listRowBackground(Color.clear)
@@ -37,8 +57,9 @@ struct LinePage: View {
                 HStack(spacing: 12) {
                     Button { showTimetable = true } label: { Label("Orar", systemImage: "calendar") }
                         .buttonStyle(.bordered)
-                    Button { onShowMap(direction, nil) } label: { Label("Pe hartă", systemImage: "map") }
-                        .buttonStyle(.borderedProminent)
+                    if let onShowMap {
+                        Button(action: onShowMap) { Label("Pe hartă", systemImage: "map") }.buttonStyle(.borderedProminent)
+                    }
                     Spacer()
                     if !buses.isEmpty {
                         Label("\(buses.count) live", systemImage: "dot.radiowaves.up.forward")
@@ -53,9 +74,9 @@ struct LinePage: View {
                 Section {
                     ForEach(Array(stops.enumerated()), id: \.offset) { i, s in
                         let here = busesAt(stopIndex: i, stops: stops)
-                        Button { onShowMap(direction, platform(for: s, pattern: p)) } label: {
+                        Button { onStop(platform(for: s, pattern: p)) } label: {
                             StopTimelineRow(name: s.name, color: route.display_color, first: i == 0, last: i == stops.count - 1,
-                                            busesAtStop: here.at)
+                                            busesAtStop: here.at, eta: s.stop_id.flatMap { etas[$0] }, now: now)
                         }
                         .buttonStyle(.plain)
                         .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
@@ -67,7 +88,7 @@ struct LinePage: View {
                 } header: {
                     Text("\(p.from_name ?? "") → \(p.toward)").textCase(nil)
                 } footer: {
-                    Text("Autobuzele apar între stații după GPS (actualizat la 10 s). Apasă o stație ca s-o vezi pe hartă cu sosirile.")
+                    Text("Minutele = primul autobuz care ajunge în stație: verde = după GPS, gri = după orar. Autobuzele live apar între stații (actualizat la 10 s). Apasă o stație ca s-o vezi pe hartă cu toate sosirile.")
                 }
             } else if loaded {
                 ContentUnavailableView("Traseu indisponibil", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
@@ -76,36 +97,65 @@ struct LinePage: View {
             }
         }
         .listStyle(.insetGrouped)
-        .navigationTitle("Linia \(route.short_name)")
-        .navigationBarTitleDisplayMode(.inline)
+        .scrollContentBackground(embedded ? .hidden : .automatic)
         .toolbar {
-            ToolbarItem(placement: .principal) {
-                HStack(spacing: 8) {
-                    RouteBadge(label: route.short_name, color: route.display_color, text: route.display_text_color, size: .small)
-                    Text(pattern.map { "spre \($0.toward)" } ?? "Linia \(route.short_name)").font(.headline).lineLimit(1)
-                }
+            if !embedded {
+                ToolbarItem(placement: .principal) { title }
+                ToolbarItem(placement: .primaryAction) { star }
             }
         }
         .sheet(isPresented: $showTimetable) {
             if let p = pattern { TimetableView(route: route, pattern: p) }
         }
-        .task {
+        .task(id: route.route_id) {
             if let p: [RoutePattern] = try? await API.rpc("route_patterns", ["p_route_id": route.route_id]) { patterns = p }
             loaded = true
         }
-        .task(id: direction) {
+        .task(id: "\(route.route_id)|\(direction)|\(patterns.count)") {
             while !Task.isCancelled {
-                await loadBuses()
+                await loadLive()
                 try? await Task.sleep(for: .seconds(10))
             }
         }
     }
 
-    // MARK: Autobuzele pe linie
-    private func loadBuses() async {
-        guard let p = pattern, let coords = p.coords, coords.count > 1 else { return }
-        let rows: [LiveRow] = (try? await API.get("vehicles_live", ["select": "vehicle_id,lat,lon,direction_id,delay_s,gps_ts,at_terminus",
-                                                                    "route_id": "eq.\(route.route_id)"])) ?? []
+    private var title: some View {
+        HStack(spacing: 8) {
+            RouteBadge(label: route.short_name, color: route.display_color, text: route.display_text_color, size: .small)
+            Text(pattern.map { "spre \($0.toward)" } ?? "Linia \(route.short_name)").font(.headline).lineLimit(1)
+        }
+    }
+    private var star: some View {
+        Button { favs.toggle(line: route.route_id) } label: {
+            Image(systemName: favs.isFavorite(line: route.route_id) ? "star.fill" : "star").font(.title3)
+        }
+        .foregroundStyle(.yellow)
+        .accessibilityLabel(favs.isFavorite(line: route.route_id) ? "Scoate linia de la favorite" : "Adaugă linia la favorite")
+    }
+    private var header: some View {
+        HStack(spacing: 10) {
+            title
+            Spacer(minLength: 0)
+            star.buttonStyle(.plain).frame(width: 36, height: 36)
+            if let onClose {
+                Button(action: onClose) { Image(systemName: "xmark").font(.subheadline.weight(.bold)).frame(width: 32, height: 32) }
+                    .buttonStyle(.plain).background(.thinMaterial, in: Circle()).accessibilityLabel("Închide linia")
+            }
+        }
+        .listRowBackground(Color.clear)
+        .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 4, trailing: 0))
+    }
+
+    // MARK: Date live: autobuzele pe linie + minutele până la fiecare stație
+    private func loadLive() async {
+        guard let p = pattern else { return }
+        async let rowsCall: [LiveRow]? = try? await API.get("vehicles_live", ["select": "vehicle_id,lat,lon,direction_id,delay_s,gps_ts,at_terminus",
+                                                                             "route_id": "eq.\(route.route_id)"])
+        async let etaCall: [LineETA]? = try? await API.rpc("line_eta", ["p_route_id": route.route_id, "p_direction": p.direction_id])
+        let (rows, list) = await (rowsCall ?? [], etaCall ?? [])
+        now = Date()
+        etas = Dictionary(list.map { ($0.stop_id, $0) }, uniquingKeysWith: { a, b in a.arrival_at <= b.arrival_at ? a : b })
+        guard let coords = p.coords, coords.count > 1 else { return }
         let shape = RouteShape(lonLat: coords)
         buses = rows.filter { $0.direction_id == p.direction_id }.compactMap { r in
             guard let pr = shape.project(.init(latitude: r.lat, longitude: r.lon)), pr.dist < 80 else { return nil }
@@ -130,6 +180,14 @@ struct LinePage: View {
         return Platform(platform_id: s.platform_id ?? "\(p.shape_id)#\(s.seq)", stop_id: s.stop_id, name: s.name,
                         lat: c.latitude, lon: c.longitude, routes: nil, toward: p.toward)
     }
+}
+
+/// Minutele până la o stație (din `line_eta`).
+struct LineETA: Decodable, Hashable {
+    let stop_id: String
+    let arrival_at: Date
+    let source: String
+    let vehicle_id: String?
 }
 
 private struct LiveRow: Decodable {
@@ -157,6 +215,8 @@ private struct StopTimelineRow: View {
     let first: Bool
     let last: Bool
     let busesAtStop: [LineBus]
+    let eta: LineETA?
+    let now: Date
     var body: some View {
         HStack(spacing: 14) {
             ZStack {
@@ -168,9 +228,25 @@ private struct StopTimelineRow: View {
                     .overlay(Circle().stroke(line, lineWidth: first || last ? 4 : 3))
             }
             .frame(width: 22)
-            Text(name).font(first || last ? .body.weight(.semibold) : .body)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(name).font(first || last ? .body.weight(.semibold) : .body)
+                ForEach(busesAtStop) { b in BusChip(bus: b, color: color, text: "în stație") }
+            }
             Spacer(minLength: 4)
-            ForEach(busesAtStop) { b in BusChip(bus: b, color: color, text: "în stație") }
+            if !busesAtStop.isEmpty {
+                Text("în stație").font(.subheadline.weight(.bold)).foregroundStyle(.green)
+            } else if let e = eta, !last || e.source == "gps" {
+                let t = Catch.etaText(Departure(arrival_at: e.arrival_at, source: e.source, vehicle_id: e.vehicle_id,
+                                                trip_id: nil, bus_m: nil, delay_s: nil), now: now)
+                VStack(alignment: .trailing, spacing: 1) {
+                    HStack(alignment: .firstTextBaseline, spacing: 2) {
+                        Text(t.big).font(.headline).monospacedDigit()
+                        if let sm = t.small { Text(sm).font(.caption2.weight(.semibold)) }
+                    }
+                    .foregroundStyle(e.source == "gps" ? Color.green : e.source == "neconfirmat" ? Color.secondary : Color.primary)
+                    if e.source != "gps" { SourceTag(source: e.source) }
+                }
+            }
         }
         .frame(minHeight: 48)
         .contentShape(Rectangle())
