@@ -160,7 +160,8 @@ var Motion = (() => {
   __export(motion_exports, {
     MotionEngine: () => MotionEngine,
     PLAYBACK_DELAY_S: () => PLAYBACK_DELAY_S,
-    buildShape: () => buildShape
+    buildShape: () => buildShape,
+    walkProfile: () => walkProfile
   });
   var PLAYBACK_DELAY_S = 18;
   var MAX_EXTRAPOLATE_S = 60;
@@ -174,6 +175,8 @@ var Motion = (() => {
   var MAX_HEADING_DIFF = 75;
   var SNAP_BACK_M = 120;
   var EXPECTED_INTERVAL_S = 14;
+  var MAX_PREDICT_S = 120;
+  var DEFAULT_SPEED = 6;
   var angleDiff = (a, b) => Math.abs(((a - b) % 360 + 540) % 360 - 180);
   function buildShape(coords, routeId = null) {
     const lat0 = coords[Math.floor(coords.length / 2)]?.[1] ?? 46.54;
@@ -213,12 +216,36 @@ var Motion = (() => {
     const bearing = Math.atan2((x2 - x1) * s.kx, (y2 - y1) * s.ky) * 180 / Math.PI;
     return { pos: [x1 + t * (x2 - x1), y1 + t * (y2 - y1)], bearing: (bearing + 360) % 360 };
   }
+  function walkProfile(p, a0, h, stillS, fallbackSpeed) {
+    let pos = a0, r = h, first = true;
+    for (let k = 1; k < p.at.length; k++) {
+      if (p.at[k] <= a0 - 15) continue;
+      if (first && a0 > p.at[k] + 5) {
+        first = false;
+        continue;
+      }
+      const spd = p.speed[k] > 0 ? p.speed[k] : Math.max(fallbackSpeed, 3);
+      if (pos < p.at[k]) {
+        const tTo = (p.at[k] - pos) / spd;
+        if (r <= tTo) return pos + spd * r;
+        r -= tTo;
+        pos = p.at[k];
+      }
+      let dw = p.dwell[k];
+      if (first && a0 >= p.at[k] - 15) dw = Math.max(0, dw - stillS);
+      first = false;
+      if (r <= dw) return pos;
+      r -= dw;
+    }
+    return pos;
+  }
   var metersBetween = (a, b) => Math.hypot((b[0] - a[0]) * 111320 * Math.cos(a[1] * Math.PI / 180), (b[1] - a[1]) * 111320);
   var MotionEngine = class {
     constructor() {
       __publicField(this, "states", /* @__PURE__ */ new Map());
       __publicField(this, "shapes", /* @__PURE__ */ new Map());
       __publicField(this, "byRoute", /* @__PURE__ */ new Map());
+      __publicField(this, "profiles", /* @__PURE__ */ new Map());
       __publicField(this, "last", Date.now());
       __publicField(this, "snapNext", false);
     }
@@ -238,6 +265,24 @@ var Motion = (() => {
         if (!list.includes(id)) list.push(id);
         this.byRoute.set(routeId, list);
       }
+    }
+    /** Profilul de mers al unui traseu (din motion_profiles): [fracțiune din lungime, plecare→plecare s, oprire s]
+     *  pentru fiecare oprire, în ordine. Fracțiunea îl potrivește pe geometria afișată (aliniată pe străzi). */
+    setProfile(shapeId, stops) {
+      const shape = this.shapes.get(shapeId);
+      if (!shape || stops.length < 2) return;
+      const end = shape.cum[shape.cum.length - 1];
+      const at = stops.map(([f]) => f * end);
+      const speed = stops.map(([, run, dwell], k) => {
+        if (k === 0 || run <= 0) return 0;
+        const len = at[k] - at[k - 1];
+        return len > 0 ? Math.min(MAX_SPEED, len / Math.max(5, run - dwell)) : 0;
+      });
+      this.profiles.set(shapeId, { at, speed, dwell: stops.map(([, , d]) => d) });
+    }
+    /** Poziția afișată acum (pentru „du-mă la autobuz”). */
+    position(id) {
+      return this.states.get(id)?.shownPos ?? null;
     }
     /** Alege traseul și poziția pe traseu pentru o poziție GPS. */
     match(v, prev) {
@@ -281,13 +326,15 @@ var Motion = (() => {
           shownBearing: pt?.bearing ?? v.bearing ?? 0,
           target: p,
           vel: [0, 0],
-          history: m ? [{ t: v.gpsTime, along: m.proj.along }] : []
+          history: m ? [{ t: v.gpsTime, along: m.proj.along }] : [],
+          movedAt: v.gpsTime
         });
         return;
       }
       const dt = Math.max(0.5, (v.gpsTime - prev.gpsTime) / 1e3);
       if (m && m.shapeId === prev.shapeId && m.proj.along >= prev.along - SNAP_BACK_M) {
         const measured = Math.max(0, (m.proj.along - prev.along) / dt);
+        if (m.proj.along - prev.along > 5) prev.movedAt = v.gpsTime;
         const target = gpsSpeed != null ? 0.5 * measured + 0.5 * gpsSpeed : measured;
         prev.speed = Math.min(MAX_SPEED, 0.35 * prev.speed + 0.65 * target);
         prev.along = Math.max(prev.along - 30, m.proj.along);
@@ -301,7 +348,8 @@ var Motion = (() => {
           shownAlong: m.proj.along,
           shownPos: pt.pos,
           speed: gpsSpeed ?? 0,
-          history: [{ t: v.gpsTime, along: m.proj.along }]
+          history: [{ t: v.gpsTime, along: m.proj.along }],
+          movedAt: v.gpsTime
         });
       } else {
         prev.shapeId = null;
@@ -338,8 +386,14 @@ var Motion = (() => {
           const end = shape.cum[shape.cum.length - 1];
           const tDisp = now - PLAYBACK_DELAY_S * 1e3;
           const h = s.history;
+          const prof = s.shapeId ? this.profiles.get(s.shapeId) : void 0;
           let target;
-          if (!h.length || tDisp <= h[0].t) target = h[0]?.along ?? s.along;
+          if (prof && h.length) {
+            const last = h[h.length - 1];
+            const age = Math.min(MAX_PREDICT_S, Math.max(0, (now - last.t) / 1e3));
+            const still = Math.max(0, (last.t - s.movedAt) / 1e3);
+            target = Math.min(end, walkProfile(prof, last.along, age, still, s.speed || DEFAULT_SPEED));
+          } else if (!h.length || tDisp <= h[0].t) target = h[0]?.along ?? s.along;
           else if (tDisp >= h[h.length - 1].t) {
             const extra = Math.min(MAX_EXTRAPOLATE_S, (tDisp - h[h.length - 1].t) / 1e3);
             const dist = s.speed > 1 ? s.speed * EXTRAPOLATE_TAU_S * (1 - Math.exp(-extra / EXTRAPOLATE_TAU_S)) : 0;
@@ -523,7 +577,17 @@ async function loadStatic() {
   }
   platforms = s.data ?? [];
   if (map.getSource('stops')) map.getSource('stops').setData(stopsGeo());
+  loadProfiles();
 }
+
+// Profilul de mers al traseelor (viteza pe porțiuni + oprirea în stații, pe intervalul orar de acum):
+// cu el autobuzele sunt afișate acum, nu cu 18 s în urmă. Se reîncarcă la 10 min (intervalul orar se schimbă).
+async function loadProfiles() {
+  const { data, error } = await sb.rpc('motion_profiles');
+  if (error || !data) return;
+  for (const p of data) engine.setProfile(p.shape_id, p.stops);
+}
+setInterval(() => { if (!document.hidden) loadProfiles(); }, 10 * 60_000);
 
 function routeOf(v) { return routes.get(v.route_id) ?? routeByShort.get(v.route_short_name) ?? null; }
 
@@ -655,8 +719,8 @@ function badge(r, label, sm) {
 }
 // Din lista de sosiri: zbor la autobuz, apoi hartă care îl urmărește
 function goToVehicle(id) {
-  const st = engine.states.get(id), v = tracks.get(id)?.v;
-  const center = st?.shownPos ?? (v ? [v.lon, v.lat] : null);
+  const v = tracks.get(id)?.v;
+  const center = engine.position(id) ?? (v ? [v.lon, v.lat] : null);
   if (!center) return;
   select({ kind: 'vehicle', id });
   map.flyTo({ center, zoom: Math.max(map.getZoom(), 16.5), pitch: mode3d ? 62 : map.getPitch(), duration: 1100, essential: true });

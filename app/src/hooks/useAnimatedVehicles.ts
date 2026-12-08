@@ -11,7 +11,26 @@ export function useAnimatedVehicles(vehicles: Vehicle[], fps = 15): Vehicle[] {
   const engine = useRef(new MotionEngine());
   const latest = useRef(new Map<string, Vehicle>());
   const loading = useRef(new Set<string>());
+  const profiles = useRef(new Map<string, [number, number, number][]>());
   const [frame, setFrame] = useState<Vehicle[]>([]);
+
+  // Profilul de mers (viteza pe porțiuni + oprirea în stații): autobuzele apar „acum”, nu cu 18 s în urmă.
+  // Se reîncarcă la 10 min, pentru că depinde de intervalul orar. Fără el, motorul folosește redarea cu întârziere.
+  useEffect(() => {
+    const load = () =>
+      api
+        .motionProfiles()
+        .then((list) => {
+          for (const p of list) {
+            profiles.current.set(p.shapeId, p.stops);
+            engine.current.setProfile(p.shapeId, p.stops);
+          }
+        })
+        .catch(() => {});
+    load();
+    const id = setInterval(load, 10 * 60_000);
+    return () => clearInterval(id);
+  }, []);
 
   useEffect(() => {
     const e = engine.current;
@@ -24,7 +43,11 @@ export function useAnimatedVehicles(vehicles: Vehicle[], fps = 15): Vehicle[] {
         loading.current.add(shapeId);
         api
           .shape(shapeId)
-          .then((s) => e.addShape(shapeId, s.coordinates.map((c) => [c.longitude, c.latitude] as [number, number]), v.routeId))
+          .then((s) => {
+            e.addShape(shapeId, s.coordinates.map((c) => [c.longitude, c.latitude] as [number, number]), v.routeId);
+            const stops = profiles.current.get(shapeId);
+            if (stops) e.setProfile(shapeId, stops); // profilul a venit înaintea traseului
+          })
           .catch(() => {});
       }
       e.update({

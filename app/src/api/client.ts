@@ -235,6 +235,12 @@ const supabaseApi = {
 
   // Alertele de serviciu nu sunt (încă) în Supabase.
   alerts: async (_signal?: AbortSignal): Promise<Alert[]> => [],
+
+  /** Profilul de mers al traseelor pentru intervalul orar de acum: [fracțiune, plecare→plecare s, oprire s] pe oprire. */
+  async motionProfiles(signal?: AbortSignal): Promise<{ shapeId: string; stops: [number, number, number][] }[]> {
+    const rows = await sbRpc<{ shape_id: string; stops: [number, number, number][] }[]>('motion_profiles', {}, signal);
+    return rows.map((r) => ({ shapeId: r.shape_id, stops: r.stops }));
+  },
 };
 
 // ---------- Backend local (opțional, pentru dezvoltare) ----------
@@ -251,6 +257,7 @@ const backendApi: typeof supabaseApi = {
   allStops: () => Promise.reject(new ApiError('unsupported')),
   routes: () => Promise.reject(new ApiError('unsupported')),
   routePatterns: () => Promise.reject(new ApiError('unsupported')),
+  motionProfiles: () => Promise.reject(new ApiError('unsupported')),
 };
 
 export const api = DATA_SOURCE === 'backend' ? backendApi : supabaseApi;

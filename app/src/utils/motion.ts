@@ -7,6 +7,11 @@
  * 3. Autobuzul NU merge niciodată înapoi pe ecran: dacă GPS-ul rămâne în urma predicției (frânare, stație),
  *    autobuzul așteaptă. Doar o diferență mare (cursă nouă, eroare) mută autobuzul direct.
  * 4. Fără traseu: mișcare liniară, continuă, spre poziția nouă (nu „încetinește și se oprește”).
+ * 5. Cu profilul traseului (motion_profiles): autobuzul e afișat ACUM, nu cu 18 s în urmă – merge după viteza
+ *    obișnuită pe fiecare porțiune și stă în stații cât stă de obicei; fiecare poziție GPS nouă îl corectează.
+ *    Test pe date istorice (8 dec): la 10 s după ultimul GPS e în medie la 24 m de poziția reală (față de 71 m
+ *    cât e în urmă redarea cu întârziere), iar într-o pauză GPS de 60 s la 76 m (față de 183 m).
+ *    Fără profil pentru traseu → redarea cu întârziere de mai jos.
  * Aceeași logică e inclusă (compilată) în web/index.html.
  */
 
@@ -26,6 +31,14 @@ interface Proj {
   segBearing: number;
 }
 
+/** Profilul unui traseu, pe geometria afișată: opririle (m de la început), viteza pe porțiunea care se termină
+ *  la fiecare oprire și cât stă autobuzul acolo. */
+interface Profile {
+  at: number[];
+  speed: number[]; // m/s pe porțiunea (at[k-1], at[k]]; 0 = necunoscut
+  dwell: number[]; // s
+}
+
 interface State {
   shapeId: string | null;
   routeId: string | null;
@@ -36,6 +49,7 @@ interface State {
   shownPos: LonLat;
   shownBearing: number;
   history: { t: number; along: number }[]; // pozițiile GPS recente pe traseu
+  movedAt: number; // ora GPS a ultimei deplasări > 5 m (pentru cât a stat deja în stație)
   // fără traseu: mișcare liniară
   target: LonLat;
   vel: [number, number]; // grade/s
@@ -62,6 +76,8 @@ const MAX_OFF_ROUTE_M = 45;
 const MAX_HEADING_DIFF = 75; // grade
 const SNAP_BACK_M = 120; // peste atât în urmă → mutăm direct (cursă nouă / eroare)
 const EXPECTED_INTERVAL_S = 14; // intervalul tipic dintre poziții GPS (măsurat: mediana 15 s)
+const MAX_PREDICT_S = 120; // mai mult de atât fără GPS: nu mai ghicim, autobuzul așteaptă (și apare șters)
+const DEFAULT_SPEED = 6; // m/s, pe porțiunile fără profil
 
 const angleDiff = (a: number, b: number) => Math.abs(((((a - b) % 360) + 540) % 360) - 180);
 
@@ -106,6 +122,29 @@ function pointAt(s: Shape, along: number): { pos: LonLat; bearing: number } {
   return { pos: [x1 + t * (x2 - x1), y1 + t * (y2 - y1)], bearing: (bearing + 360) % 360 };
 }
 
+/** Mers după profil: de la `a0`, `h` secunde înainte. Dacă e chiar în stație (≤ 15 m înainte, ≤ 5 m după),
+ *  oprirea se scurtează cu cât a stat deja (`stillS`). */
+export function walkProfile(p: Profile, a0: number, h: number, stillS: number, fallbackSpeed: number): number {
+  let pos = a0, r = h, first = true;
+  for (let k = 1; k < p.at.length; k++) {
+    if (p.at[k] <= a0 - 15) continue;
+    if (first && a0 > p.at[k] + 5) { first = false; continue; } // a plecat deja din stația asta
+    const spd = p.speed[k] > 0 ? p.speed[k] : Math.max(fallbackSpeed, 3);
+    if (pos < p.at[k]) {
+      const tTo = (p.at[k] - pos) / spd;
+      if (r <= tTo) return pos + spd * r;
+      r -= tTo;
+      pos = p.at[k];
+    }
+    let dw = p.dwell[k];
+    if (first && a0 >= p.at[k] - 15) dw = Math.max(0, dw - stillS);
+    first = false;
+    if (r <= dw) return pos;
+    r -= dw;
+  }
+  return pos;
+}
+
 const metersBetween = (a: LonLat, b: LonLat) =>
   Math.hypot((b[0] - a[0]) * 111_320 * Math.cos((a[1] * Math.PI) / 180), (b[1] - a[1]) * 111_320);
 
@@ -124,6 +163,7 @@ export class MotionEngine {
   private states = new Map<string, State>();
   private shapes = new Map<string, Shape>();
   private byRoute = new Map<string, string[]>();
+  private profiles = new Map<string, Profile>();
   private last = Date.now();
   private snapNext = false;
 
@@ -145,6 +185,26 @@ export class MotionEngine {
       if (!list.includes(id)) list.push(id);
       this.byRoute.set(routeId, list);
     }
+  }
+
+  /** Profilul de mers al unui traseu (din motion_profiles): [fracțiune din lungime, plecare→plecare s, oprire s]
+   *  pentru fiecare oprire, în ordine. Fracțiunea îl potrivește pe geometria afișată (aliniată pe străzi). */
+  setProfile(shapeId: string, stops: [number, number, number][]) {
+    const shape = this.shapes.get(shapeId);
+    if (!shape || stops.length < 2) return;
+    const end = shape.cum[shape.cum.length - 1];
+    const at = stops.map(([f]) => f * end);
+    const speed = stops.map(([, run, dwell], k) => {
+      if (k === 0 || run <= 0) return 0;
+      const len = at[k] - at[k - 1];
+      return len > 0 ? Math.min(MAX_SPEED, len / Math.max(5, run - dwell)) : 0;
+    });
+    this.profiles.set(shapeId, { at, speed, dwell: stops.map(([, , d]) => d) });
+  }
+
+  /** Poziția afișată acum (pentru „du-mă la autobuz”). */
+  position(id: string): LonLat | null {
+    return this.states.get(id)?.shownPos ?? null;
   }
 
   /** Alege traseul și poziția pe traseu pentru o poziție GPS. */
@@ -193,6 +253,7 @@ export class MotionEngine {
         target: p,
         vel: [0, 0],
         history: m ? [{ t: v.gpsTime, along: m.proj.along }] : [],
+        movedAt: v.gpsTime,
       });
       return;
     }
@@ -201,6 +262,7 @@ export class MotionEngine {
     if (m && m.shapeId === prev.shapeId && m.proj.along >= prev.along - SNAP_BACK_M) {
       // Pe același traseu: viteza din deplasare + GPS
       const measured = Math.max(0, (m.proj.along - prev.along) / dt);
+      if (m.proj.along - prev.along > 5) prev.movedAt = v.gpsTime;
       const target = gpsSpeed != null ? 0.5 * measured + 0.5 * gpsSpeed : measured;
       prev.speed = Math.min(MAX_SPEED, 0.35 * prev.speed + 0.65 * target);
       prev.along = Math.max(prev.along - 30, m.proj.along); // ignorăm micile „tremurături” înapoi ale GPS-ului
@@ -211,7 +273,7 @@ export class MotionEngine {
       // Traseu nou sau cursă nouă (capăt de linie) → mutăm direct, fără să „alunece” înapoi pe tot traseul
       const pt = pointAt(this.shapes.get(m.shapeId)!, m.proj.along);
       Object.assign(prev, { shapeId: m.shapeId, along: m.proj.along, shownAlong: m.proj.along, shownPos: pt.pos, speed: gpsSpeed ?? 0,
-        history: [{ t: v.gpsTime, along: m.proj.along }] });
+        history: [{ t: v.gpsTime, along: m.proj.along }], movedAt: v.gpsTime });
     } else {
       // Fără traseu: mișcare liniară spre poziția nouă, pe durata unui interval tipic
       prev.shapeId = null;
@@ -253,8 +315,15 @@ export class MotionEngine {
         const end = shape.cum[shape.cum.length - 1];
         const tDisp = now - PLAYBACK_DELAY_S * 1000;
         const h = s.history;
+        const prof = s.shapeId ? this.profiles.get(s.shapeId) : undefined;
         let target: number;
-        if (!h.length || tDisp <= h[0].t) target = h[0]?.along ?? s.along;
+        if (prof && h.length) {
+          // predicție: de la ultima poziție GPS, cât ar fi mers de atunci după profil
+          const last = h[h.length - 1];
+          const age = Math.min(MAX_PREDICT_S, Math.max(0, (now - last.t) / 1000));
+          const still = Math.max(0, (last.t - s.movedAt) / 1000);
+          target = Math.min(end, walkProfile(prof, last.along, age, still, s.speed || DEFAULT_SPEED));
+        } else if (!h.length || tDisp <= h[0].t) target = h[0]?.along ?? s.along;
         else if (tDisp >= h[h.length - 1].t) {
           const extra = Math.min(MAX_EXTRAPOLATE_S, (tDisp - h[h.length - 1].t) / 1000);
           // viteză care scade exponențial: distanța = v·τ·(1 − e^(−t/τ))
