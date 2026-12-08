@@ -1,0 +1,5 @@
+TransitTGM.xcodeproj/
+TransitTGM/Info.plist
+build/
+DerivedData/
+*.xcuserstate
