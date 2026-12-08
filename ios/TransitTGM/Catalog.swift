@@ -7,7 +7,14 @@ struct RouteInfo: Decodable, Identifiable, Hashable {
     let display_color: String?
     let display_text_color: String?
     let sort_order: Int?
+    var from_name: String? = nil
+    var to_name: String? = nil
     var id: String { route_id }
+    /// „Mureșeni Sat – SMURD” (capetele liniei), ca în lista de trasee din Tranzy.
+    var terminals: String? {
+        guard let a = from_name, let b = to_name else { return nil }
+        return "\(a) – \(b)"
+    }
 }
 
 struct Platform: Decodable, Identifiable, Hashable {
@@ -48,12 +55,12 @@ final class CatalogStore {
     func route(_ id: String?) -> RouteInfo? { id.flatMap { id in routes.first { $0.route_id == id } } }
 
     func load() async {
-        let rf = dir.appending(path: "routes.json"), pf = dir.appending(path: "platforms.json")
+        let rf = dir.appending(path: "routes-v2.json"), pf = dir.appending(path: "platforms.json")
         if let d = try? Data(contentsOf: rf), let r = try? API.decoder.decode([RouteInfo].self, from: d) { routes = Self.sorted(r) }
         if let d = try? Data(contentsOf: pf), let p = try? API.decoder.decode([Platform].self, from: d) { platforms = p }
         let age = (try? pf.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate).map { Date().timeIntervalSince($0) } ?? .infinity
         guard age > 86_400 || routes.isEmpty || platforms.isEmpty else { return }
-        if let r: [RouteInfo] = try? await API.get("routes_styled", ["select": "route_id,short_name,display_color,display_text_color,sort_order"]) {
+        if let r: [RouteInfo] = try? await API.rpc("routes_overview", [:]) {
             routes = Self.sorted(r)
             try? JSONEncoder().encode(r.map(RouteRow.init)).write(to: rf)
         }
@@ -71,7 +78,11 @@ final class CatalogStore {
     // Copii codabile pentru cache (modelele sunt doar Decodable).
     private struct RouteRow: Encodable {
         let route_id: String, short_name: String, display_color: String?, display_text_color: String?, sort_order: Int?
-        init(_ r: RouteInfo) { route_id = r.route_id; short_name = r.short_name; display_color = r.display_color; display_text_color = r.display_text_color; sort_order = r.sort_order }
+        let from_name: String?, to_name: String?
+        init(_ r: RouteInfo) {
+            route_id = r.route_id; short_name = r.short_name; display_color = r.display_color; display_text_color = r.display_text_color
+            sort_order = r.sort_order; from_name = r.from_name; to_name = r.to_name
+        }
     }
     private struct PlatformRow: Encodable {
         let platform_id: String, stop_id: String?, name: String, lat: Double, lon: Double, routes: [String]?, toward: String?
@@ -90,7 +101,9 @@ struct SearchSheet: View {
 
     private var lines: [RouteInfo] {
         let q = norm(query.trimmingCharacters(in: .whitespaces))
-        return q.isEmpty ? catalog.routes : catalog.routes.filter { norm($0.short_name).hasPrefix(q) }
+        return q.isEmpty ? catalog.routes : catalog.routes.filter {
+            norm($0.short_name).hasPrefix(q) || (q.count >= 3 && norm($0.terminals ?? "").contains(q))
+        }
     }
     /// Stațiile cu același nume (două sensuri) apar o dată; alegem peronul cu cele mai multe linii.
     private var stops: [Platform] {
@@ -109,15 +122,22 @@ struct SearchSheet: View {
             List {
                 if !lines.isEmpty {
                     Section("Linii") {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 56), spacing: 10)], spacing: 10) {
-                            ForEach(lines) { r in
-                                Button { app.select(line: r); app.tab = .map; dismiss() } label: {
-                                    RouteBadge(label: r.short_name, color: r.display_color, text: r.display_text_color, size: .large)
+                        ForEach(lines) { r in
+                            NavigationLink {
+                                LinePage(route: r) { dir, stop in
+                                    app.select(line: r)
+                                    app.lineDirection = dir
+                                    if let stop { app.selectedStop = stop }
+                                    app.tab = .map
+                                    dismiss()
                                 }
-                                .buttonStyle(.plain)
+                            } label: {
+                                HStack(spacing: 12) {
+                                    RouteBadge(label: r.short_name, color: r.display_color, text: r.display_text_color)
+                                    Text(r.terminals ?? "Linia \(r.short_name)").font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                                }
                             }
                         }
-                        .padding(.vertical, 6)
                     }
                 }
                 if !stops.isEmpty {

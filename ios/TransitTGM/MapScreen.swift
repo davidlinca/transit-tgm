@@ -38,6 +38,7 @@ struct MapScreen: View {
     @State private var panelHeight: CGFloat = 60
     @State private var showSearch = false
     @State private var showSettings = false
+    @State private var showLine = false
 
     private var style: MapStyleChoice { MapStyleChoice(rawValue: styleRaw) ?? .auto }
 
@@ -65,6 +66,18 @@ struct MapScreen: View {
         .sensoryFeedback(.selection, trigger: app.selectedStop)
         .sheet(isPresented: $showSearch) { SearchSheet() }
         .sheet(isPresented: $showSettings) { SettingsSheet() }
+        .sheet(isPresented: $showLine) {
+            if let r = app.lineFilter {
+                NavigationStack {
+                    LinePage(route: r) { dir, stop in
+                        app.lineDirection = dir
+                        if let stop { app.selectedStop = stop }
+                        showLine = false
+                    }
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Închide") { showLine = false } } }
+                }
+            }
+        }
     }
 
     // Setări + căutare (sus). Când e aleasă o linie, bara arată linia și un „x”.
@@ -76,7 +89,7 @@ struct MapScreen: View {
             .buttonStyle(.plain).background(.regularMaterial, in: Circle()).accessibilityLabel("Setări")
 
             HStack(spacing: 10) {
-                Button { showSearch = true } label: {
+                Button { if app.lineFilter != nil { showLine = true } else { showSearch = true } } label: {
                     HStack(spacing: 10) {
                         if let r = app.lineFilter {
                             RouteBadge(label: r.short_name, color: r.display_color, text: r.display_text_color, size: .small)

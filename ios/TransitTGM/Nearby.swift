@@ -117,8 +117,13 @@ struct NearbyScreen: View {
     @Environment(LocationService.self) private var location
     @Environment(AppState.self) private var app
     @State private var store = NearbyStore()
+    @Environment(CatalogStore.self) private var catalog
     @State private var showSearch = false
     @State private var showSettings = false
+    @State private var showHow = false
+    @State private var lineToShow: RouteInfo?
+    @State private var address: String?
+    @State private var addressAt: CLLocation?
 
     var body: some View {
         NavigationStack {
@@ -154,17 +159,38 @@ struct NearbyScreen: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { showSettings = true } label: { Image(systemName: "gearshape") }.accessibilityLabel("Setări")
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button { showHow = true } label: { Image(systemName: "info.circle") }.accessibilityLabel("Cum calculăm timpii")
                     Button { showSearch = true } label: { Image(systemName: "magnifyingglass") }.accessibilityLabel("Caută")
                 }
             }
             .sheet(isPresented: $showSearch) { SearchSheet() }
             .sheet(isPresented: $showSettings) { SettingsSheet() }
+            .sheet(isPresented: $showHow) { HowWeCalculate() }
+            .sheet(item: $lineToShow) { r in
+                NavigationStack {
+                    LinePage(route: r) { dir, stop in
+                        app.select(line: r)
+                        app.lineDirection = dir
+                        if let stop { app.selectedStop = stop }
+                        lineToShow = nil
+                        app.tab = .map
+                    }
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Închide") { lineToShow = nil } } }
+                }
+            }
         }
         .onAppear { location.start() }
         .onDisappear { if app.tab != .nearby { location.stop() } }
         .task(id: location.location.map { Int($0.coordinate.latitude * 2000) * 100_000 + Int($0.coordinate.longitude * 2000) }) {
-            if let l = location.location { await store.refresh(at: l) }
+            guard let l = location.location else { return }
+            await store.refresh(at: l)
+            // „unde sunt”: adresa aproximativă (geocodare Apple, pe telefon), refăcută după 150 m
+            if addressAt.map({ l.distance(from: $0) > 150 }) ?? true,
+               let p = try? await CLGeocoder().reverseGeocodeLocation(l).first {
+                address = [p.thoroughfare, p.subLocality ?? p.locality].compactMap { $0 }.joined(separator: ", ")
+                addressAt = l
+            }
         }
         .task {
             // la 20 s cât timp ecranul e deschis (sosirile se schimbă); se oprește singur când pleci de pe ecran
@@ -181,6 +207,20 @@ struct NearbyScreen: View {
                 ForEach(store.lines) { line in
                     Button { if let b = Catch.best(line) { app.show(departure: b.0, line: line) } } label: { NearbyRow(line: line) }
                         .buttonStyle(.plain)
+                        .contextMenu {
+                            if let r = catalog.route(line.route_id) {
+                                Button { lineToShow = r } label: { Label("Vezi linia \(r.short_name)", systemImage: "point.topleft.down.to.point.bottomright.curvepath") }
+                            }
+                        }
+                        .swipeActions(edge: .trailing) {
+                            if let r = catalog.route(line.route_id) {
+                                Button { lineToShow = r } label: { Label("Linia", systemImage: "list.bullet") }.tint(.brand)
+                            }
+                        }
+                }
+            } header: {
+                if let a = address, !a.isEmpty {
+                    Label("Lângă \(a)", systemImage: "location.fill").textCase(nil).font(.subheadline)
                 }
             } footer: {
                 Text("„live” = după GPS-ul autobuzului; „estimat” = autobuzul e încă pe sensul opus; „orar” = după orarul publicat. Timpul de mers pe jos e estimat.")
@@ -202,8 +242,13 @@ struct NearbyRow: View {
                 RouteBadge(label: line.route_short_name ?? "–", color: line.route_color, text: line.route_text_color)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(line.headsign.map { "spre \($0)" } ?? "—").font(.headline).lineLimit(1)
-                    Label("\(line.stop_name) · \(walk) min pe jos", systemImage: "figure.walk")
+                    Label("din stația \(line.stop_name) · \(line.walk_m) m · \(walk) min", systemImage: "figure.walk")
                         .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                    if let v = best?.0, v.source == "gps", let nr = v.vehicle_id {
+                        Text("Nr. \(nr)").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                            .padding(.horizontal, 6).padding(.vertical, 1)
+                            .background(Color.secondary.opacity(0.12), in: Capsule())
+                    }
                     if let s = best?.1 { statusText(s).font(.subheadline.weight(.semibold)) }
                 }
                 Spacer(minLength: 4)
@@ -255,6 +300,34 @@ struct SourceTag: View {
             Text("neconfirmat").font(.caption2).foregroundStyle(.secondary)
         default:
             Text("orar").font(.caption2).foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// „Cum calculăm timpii?” (ca la Tranzy): de unde vin minutele și ce înseamnă etichetele – încrederea vine din transparență.
+struct HowWeCalculate: View {
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Minutele până sosește autobuzul") {
+                    Label { Text("**live** – după GPS-ul autobuzului (poziție nouă la ~12 s): ora din orar + întârzierea lui de acum, corectată cu cât crește de obicei întârzierea la ora asta.") } icon: { SourceTag(source: "gps") }
+                    Label { Text("**estimat** – autobuzul liniei e încă pe sensul opus; plecarea = când ajunge la capăt + 2 min.") } icon: { SourceTag(source: "estimat") }
+                    Label { Text("**orar** – nu avem încă un autobuz pe cursa asta; e ora din orarul publicat.") } icon: { SourceTag(source: "orar") }
+                }
+                Section("„acum” și „în stație”") {
+                    Text("„în stație” = autobuzul (GPS) e la cel mult 30 m de stație. „acum” = la cel mult 150 m și sosește în cel mult un minut. Altfel arătăm minutele, minim 1.")
+                }
+                Section("Îl prind?") {
+                    Text("Mersul pe jos: distanța până la stație × 1,25 (străzile nu sunt drepte), la 80 m pe minut. Prinzi autobuzul dacă ajungi înainte de el, cu o marjă: 0–1 min după cât de sigură e ora (mai mare pentru orar și pentru plecările de peste 20 de minute).")
+                }
+                Section("Cât de exact e?") {
+                    Text("În teste pe date reale, eroarea tipică e de ~20 s pentru autobuzele care vin în 5 minute și de ~2 min pentru cele de peste 20 de minute. Pozițiile vin de la Transport Local SA, cu câteva secunde întârziere.")
+                }
+            }
+            .navigationTitle("Cum calculăm timpii")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Gata") { dismiss() } } }
         }
     }
 }
