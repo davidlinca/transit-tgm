@@ -19,6 +19,12 @@ export interface Vehicle {
   directionId?: number | null;
   /** Următoarea stație (stop_id GTFS) spre care merge autobuzul. */
   nextStopId?: string | null;
+  /** Stă la capăt de linie (cursa s-a încheiat sau așteaptă plecarea). */
+  atTerminus?: boolean;
+  /** La capăt: ora plecării următoare (ISO), spre ce destinație și dacă e estimată (alt trip decât cel curent). */
+  departsAt?: string | null;
+  departsHeadsign?: string | null;
+  departsEstimated?: boolean;
 }
 
 export interface VehiclesResponse {

@@ -21,7 +21,10 @@
     "view3d": "Vedere 3D",
     "view2d": "Vedere 2D",
     "liveBuses_one": "{{count}} autobuz live",
-    "liveBuses_other": "{{count}} autobuze live"
+    "liveBuses_other": "{{count}} autobuze live",
+    "departsAt": "La capăt, pleacă la {{time}}",
+    "estimated": "estimat",
+    "atTerminus": "La capăt de linie"
   },
   "stops": {
     "title": "Stații în apropiere",

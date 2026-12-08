@@ -21,7 +21,10 @@
     "view3d": "3D view",
     "view2d": "2D view",
     "liveBuses_one": "{{count}} live bus",
-    "liveBuses_other": "{{count}} live buses"
+    "liveBuses_other": "{{count}} live buses",
+    "departsAt": "At the terminus, leaves at {{time}}",
+    "estimated": "estimated",
+    "atTerminus": "At the terminus"
   },
   "stops": {
     "title": "Nearby stops",

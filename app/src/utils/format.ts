@@ -20,6 +20,20 @@ export function formatEta(etaSec: number, t: TFunction): string {
   return min < 1 ? t('stop.now') : t('stop.minutes', { count: min });
 }
 
+/** Starea unui autobuz: la capăt (cu ora plecării, dacă o știm) sau întârzierea. */
+export function formatVehicleStatus(
+  v: { delayMin: number | null; atTerminus?: boolean; departsAt?: string | null; departsEstimated?: boolean },
+  t: TFunction,
+  locale: string,
+): string {
+  if (v.departsAt) {
+    const s = t('map.departsAt', { time: formatClock(v.departsAt, locale) });
+    return v.departsEstimated ? `${s} (${t('map.estimated')})` : s;
+  }
+  if (v.atTerminus) return t('map.atTerminus');
+  return formatDelay(v.delayMin, t);
+}
+
 export function formatDelay(delayMin: number | null, t: TFunction): string {
   if (delayMin === null) return t('map.noDelay');
   if (delayMin >= 1) return t('map.late', { count: delayMin });

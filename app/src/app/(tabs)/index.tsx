@@ -19,7 +19,7 @@ import { useAllStops, useArrivals, useNearbyStops, useRoutePatterns, useRoutes, 
 import { useAnimatedVehicles } from '@/hooks/useAnimatedVehicles';
 import { CITY_CENTER, useUserLocation } from '@/hooks/useUserLocation';
 import { useTheme } from '@/theme';
-import { formatDelay } from '@/utils/format';
+import { formatVehicleStatus } from '@/utils/format';
 import { search } from '@/utils/search';
 import { tap } from '@/utils/haptics';
 
@@ -30,7 +30,7 @@ const STOPS_MAX_DELTA = 0.025;
 type Focus = { kind: 'vehicle'; id: string } | { kind: 'stop'; stop: NearbyStop } | null;
 
 export default function MapScreen() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { colors, spacing, radius, typography, shadow, dark } = useTheme();
   const insets = useSafeAreaInsets();
   const mapRef = useRef<TransitMapHandle>(null);
@@ -143,9 +143,11 @@ export default function MapScreen() {
           <RouteBadge shortName={selectedVehicle.routeShortName ?? '–'} color={selectedVehicle.routeColor} textColor={selectedVehicle.routeTextColor} size="lg" />
           <View style={styles.flex}>
             <Text style={[typography.heading, { color: colors.text }]} numberOfLines={1}>
-              {selectedVehicle.headsign ? t('map.towards', { headsign: selectedVehicle.headsign }) : selectedVehicle.id}
+              {(selectedVehicle.departsAt ? selectedVehicle.departsHeadsign : selectedVehicle.headsign)
+                ? t('map.towards', { headsign: selectedVehicle.departsAt ? selectedVehicle.departsHeadsign : selectedVehicle.headsign })
+                : selectedVehicle.id}
             </Text>
-            <Text style={[typography.caption, { color: colors.textMuted, marginTop: 2 }]}>{`${formatDelay(selectedVehicle.delayMin, t)} · ${selectedVehicle.id}`}</Text>
+            <Text style={[typography.caption, { color: colors.textMuted, marginTop: 2 }]}>{`${formatVehicleStatus(selectedVehicle, t, i18n.language)} · ${selectedVehicle.id}`}</Text>
           </View>
         </View>
         {r && line?.route.id !== r.id && (

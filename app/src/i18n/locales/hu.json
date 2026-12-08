@@ -19,7 +19,10 @@
     "noArrivalsSoon": "Nincs közeli érkezés",
     "title": "Transit TGM",
     "view3d": "3D nézet",
-    "view2d": "2D nézet"
+    "view2d": "2D nézet",
+    "departsAt": "Végállomáson, indul: {{time}}",
+    "estimated": "becsült",
+    "atTerminus": "Végállomáson"
   },
   "stops": {
     "title": "Közeli megállók",

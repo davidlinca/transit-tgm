@@ -65,6 +65,7 @@ interface SbVehicle {
   trip_id: string | null; shape_id: string | null; match_trip_id: string | null; match_shape_id: string | null; delay_s: number | null;
   headsign: string | null; lat: number; lon: number; bearing: number | null; speed: number | null; gps_ts: string; updated_at: string;
   direction_id: number | null; next_stop_id: string | null;
+  at_terminus: boolean | null; departs_at: string | null; departs_headsign: string | null; departs_trip_id: string | null;
 }
 interface SbPlatform {
   platform_id: string; stop_id: string; name: string; lat: number; lon: number; travel_bearing: number | null;
@@ -125,6 +126,11 @@ const supabaseApi = {
       timestamp: v.gps_ts,
       directionId: v.direction_id,
       nextStopId: v.next_stop_id,
+      // la capăt de linie: plecarea următoare (serverul leagă autobuzul de cursa următoare a liniei)
+      atTerminus: !!v.at_terminus,
+      departsAt: v.route_id ? v.departs_at : null,
+      departsHeadsign: v.departs_headsign,
+      departsEstimated: v.departs_trip_id != null && v.departs_trip_id !== v.trip_id,
     }));
     const updatedAt = rows.reduce<string | null>((m, v) => (!m || v.updated_at > m ? v.updated_at : m), null);
     return { updatedAt, count: vehicles.length, vehicles };
