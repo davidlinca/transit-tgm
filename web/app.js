@@ -459,7 +459,7 @@ function renderCard() {
   card.classList.add('show');
 }
 setInterval(() => { if (selected?.kind === 'vehicle' || (!selected && line)) renderCard(); }, 5000);
-setInterval(() => { if (selected?.kind === 'stop') loadArrivals(selected.id); }, 15000);
+setInterval(() => { if (selected?.kind === 'stop') loadArrivals(selected.id); }, 10000);
 
 // ---------- Sosiri (calculate în Supabase: GPS + orar) ----------
 const arrivalsCache = new Map();
@@ -469,6 +469,18 @@ function delayText(d) {
   if (d <= -90) return ` · ${Math.round(-d / 60)} min devreme`;
   return ' · la timp';
 }
+// Când scriem „acum” (cercetare 8 dec): MBTA arată „Now” la ≤ 30 s, TfL „Due” sub 30 s, MTA Bus Time „approaching”
+// la ≤ 500 ft (~150 m) și „at stop” la ≤ 100 ft (~30 m). În Târgu Mureș autobuzele merg între stații cu ~20 km/h
+// (mediana din profilul traseelor, zile lucrătoare 07–18) → 150 m ≈ 27 s; poziția GPS are în medie ~9 s vechime.
+// Deci: „în stație” ≤ 30 m, „acum” doar dacă autobuzul e la ≤ 150 m ȘI sosește în ≤ 60 s (blocat la semafor la
+// 140 m → arătăm minutele). Fără GPS (orar, estimat) nu spunem niciodată „acum”; minim „1 min”.
+const NOW_M = 150, AT_STOP_M = 30, NOW_MAX_S = 60;
+function arrivalWhen(a) {
+  const eta = Math.max(0, (Date.parse(a.arrival_at) - Date.now()) / 1000), d = a.distance_m;
+  if (a.source === 'gps' && d != null && d <= AT_STOP_M) return '<b class="now">în stație</b>';
+  if (a.source === 'gps' && d != null && d <= NOW_M && eta <= NOW_MAX_S) return '<b class="now">acum</b>';
+  return `<b>${Math.max(1, Math.round(eta / 60))}</b> min`;
+}
 const hhmm = (iso) => new Date(iso).toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Bucharest' });
 function arrivalsHtml(list) {
   if (list === undefined) return '<div class="empty">Se încarcă sosirile…</div>';
@@ -477,7 +489,7 @@ function arrivalsHtml(list) {
   return list.map((a) => {
     const r = routes.get(a.route_id) ?? { color: a.route_color, text: a.route_text_color };
     const live = a.source === 'gps';
-    const when = a.minutes <= 0 ? '<b class="now">acum</b>' : `<b>${a.minutes}</b> min`;
+    const when = arrivalWhen(a);
     // gps = autobuzul e pe cursă · estimat = autobuzul e pe sensul opus, vine după întoarcerea la capăt
     // orar = cursa n-a plecat încă · neconfirmat = trebuia să fi plecat, dar niciun autobuz al liniei nu o poate face acum
     const meta = live

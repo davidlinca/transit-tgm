@@ -46,7 +46,8 @@
     "routes": "Lines",
     "live": "Real time",
     "minUnit": "min",
-    "showBus": "Show the bus on the map"
+    "showBus": "Show the bus on the map",
+    "atStop": "at stop"
   },
   "source": {
     "gps": "Live",

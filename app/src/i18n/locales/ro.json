@@ -46,7 +46,8 @@
     "routes": "Linii",
     "live": "Timp real",
     "minUnit": "min",
-    "showBus": "Arată autobuzul pe hartă"
+    "showBus": "Arată autobuzul pe hartă",
+    "atStop": "în stație"
   },
   "source": {
     "gps": "Live",

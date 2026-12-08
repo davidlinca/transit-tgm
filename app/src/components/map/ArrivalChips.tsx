@@ -19,7 +19,7 @@ export function ArrivalChips({ arrivals, max = 4 }: { arrivals: Arrival[] | unde
           key={`${a.tripId}-${a.source}`}
           style={[styles.chip, { backgroundColor: colors.surfaceMuted, borderRadius: radius.md, padding: spacing.sm, gap: spacing.sm }]}>
           <RouteBadge shortName={a.routeShortName} color={a.routeColor} textColor={a.routeTextColor} size="sm" />
-          <EtaText etaSec={a.etaSec} source={a.source} compact />
+          <EtaText etaSec={a.etaSec} source={a.source} distanceM={a.distanceM} compact />
           {a.source === 'gps' && <LiveDot color={colors.live} size={6} />}
         </View>
       ))}

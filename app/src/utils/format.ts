@@ -15,9 +15,24 @@ export function formatClock(iso: string | Date, locale: string): string {
   return d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
 }
 
-export function formatEta(etaSec: number, t: TFunction): string {
-  const min = Math.floor(etaSec / 60);
-  return min < 1 ? t('stop.now') : t('stop.minutes', { count: min });
+// Când scriem „acum” (cercetare 8 dec): MBTA arată „Now” la ≤ 30 s, TfL „Due” sub 30 s, MTA Bus Time „approaching”
+// la ≤ 500 ft (~150 m) și „at stop” la ≤ 100 ft (~30 m). În Târgu Mureș autobuzele merg între stații cu ~20 km/h
+// (mediana din profilul traseelor, zile lucrătoare 07–18) → 150 m ≈ 27 s; poziția GPS are în medie ~9 s vechime.
+// Deci: „în stație” ≤ 30 m, „acum” doar dacă autobuzul e la ≤ 150 m ȘI sosește în ≤ 60 s (blocat la semafor la
+// 140 m → arătăm minutele). Fără GPS (orar, estimat) nu spunem niciodată „acum”; minim „1 min”.
+export const NOW_M = 150, AT_STOP_M = 30, NOW_MAX_S = 60;
+export function arrivalPhase(a: { etaSec: number; source: string; distanceM?: number | null }): 'atStop' | 'now' | 'minutes' {
+  const d = a.distanceM;
+  if (a.source === 'gps' && d != null && d <= AT_STOP_M) return 'atStop';
+  if (a.source === 'gps' && d != null && d <= NOW_M && a.etaSec <= NOW_MAX_S) return 'now';
+  return 'minutes';
+}
+
+export function formatEta(etaSec: number, t: TFunction, source = 'orar', distanceM?: number | null): string {
+  const phase = arrivalPhase({ etaSec, source, distanceM });
+  if (phase === 'atStop') return t('stop.atStop');
+  if (phase === 'now') return t('stop.now');
+  return t('stop.minutes', { count: Math.max(1, Math.round(etaSec / 60)) });
 }
 
 /** Starea unui autobuz: la capăt (cu ora plecării, dacă o știm) sau întârzierea. */

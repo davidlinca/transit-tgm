@@ -33,7 +33,7 @@ export function ArrivalRow({ arrival, onPress }: { arrival: Arrival; onPress?: (
           </Text>
         </View>
       </View>
-      <EtaText etaSec={arrival.etaSec} source={arrival.source} />
+      <EtaText etaSec={arrival.etaSec} source={arrival.source} distanceM={arrival.distanceM} />
     </Pressable>
   );
 }

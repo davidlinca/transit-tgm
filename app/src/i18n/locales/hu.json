@@ -44,7 +44,8 @@
     "routes": "Vonalak",
     "live": "Valós idő",
     "minUnit": "perc",
-    "showBus": "A busz megjelenítése a térképen"
+    "showBus": "A busz megjelenítése a térképen",
+    "atStop": "megállóban"
   },
   "source": {
     "gps": "Élő",
