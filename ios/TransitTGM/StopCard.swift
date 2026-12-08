@@ -110,7 +110,6 @@ struct StopCard: View {
     private func open(_ a: StopArrival) {
         guard a.source == "gps", let v = a.vehicle_id else { return }
         app.selectedStop = nil
-        app.selectedVehicleID = v
-        app.following = true
+        app.follow(vehicle: v, to: platform, arrival: a.arrival_at, source: a.source)
     }
 }

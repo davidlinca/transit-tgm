@@ -37,6 +37,36 @@ struct RouteShape {
         return best.map { (along: $0.0, dist: $0.1) }
     }
 
+    /// Prima trecere pe lângă `p` după `from` (m pe traseu): pe traseele în buclă o stație poate fi atinsă de două ori,
+    /// iar pe noi ne interesează următoarea. Nil dacă traseul nu trece la ≤ `maxDist` m de punct.
+    func projectAhead(_ p: CLLocationCoordinate2D, from: Double, maxDist: Double = 80) -> Double? {
+        guard coords.count > 1 else { return nil }
+        let px = p.longitude * kx, py = p.latitude * ky
+        var best: (along: Double, d: Double)?
+        for i in 0..<(coords.count - 1) where cum[i + 1] >= from {
+            let ax = coords[i].longitude * kx, ay = coords[i].latitude * ky
+            let dx = coords[i + 1].longitude * kx - ax, dy = coords[i + 1].latitude * ky - ay, len2 = dx * dx + dy * dy
+            let u = len2 > 0 ? max(0, min(1, ((px - ax) * dx + (py - ay) * dy) / len2)) : 0
+            let d = hypot(ax + u * dx - px, ay + u * dy - py)
+            let a = max(from, cum[i] + u * (cum[i + 1] - cum[i]))
+            if d <= maxDist, best == nil || d < best!.d { best = (a, d) }
+            else if let b = best, d > maxDist * 1.5, a > b.along + 100 { break }    // am trecut de prima apropiere
+        }
+        return best?.along
+    }
+
+    /// Bucata de traseu dintre `a` și `b` (m), pentru „traseul rămas” până la stația ta.
+    func slice(from a: Double, to b: Double) -> [CLLocationCoordinate2D] {
+        let a = max(0, min(length, a)), b = max(a, min(length, b))
+        var out = [point(at: a).0]
+        var lo = 0, hi = cum.count
+        while lo < hi { let m = (lo + hi) / 2; if cum[m] <= a { lo = m + 1 } else { hi = m } }
+        var i = lo
+        while i < coords.count, cum[i] < b { out.append(coords[i]); i += 1 }
+        out.append(point(at: b).0)
+        return out
+    }
+
     /// Punctul și direcția de mers la distanța `along` de la început.
     func point(at along: Double) -> (CLLocationCoordinate2D, Double) {
         let a = max(0, min(length, along))

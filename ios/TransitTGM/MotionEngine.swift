@@ -34,6 +34,8 @@ final class MotionEngine {
     private var tracks: [String: Track] = [:]
     private var frames: [String: Keyframe] = [:]
     private var snapNext = true
+    /// Cât de în urmă redăm, maxim (s). În Economie pozițiile vin la 20 s, deci mai mult.
+    var maxLag: Double = 22
 
     init(shapes: ShapeStore) { self.shapes = shapes }
 
@@ -55,7 +57,7 @@ final class MotionEngine {
         if let a = along, let p = tr.fixes.last?.along, a < p, p - a < 300 { along = p }   // zgomot GPS înapoi → pe loc
         tr.fixes.append(Fix(t: t, lat: lat, lon: lon, along: along))
         if tr.fixes.count > 12 { tr.fixes.removeFirst(tr.fixes.count - 12) }
-        let target = min(22, max(8, Self.q80(tr.intervals, fallback: 12) + Self.q80(tr.latencies, fallback: 3) + 1))
+        let target = min(maxLag, max(8, Self.q80(tr.intervals, fallback: 12) + Self.q80(tr.latencies, fallback: 3) + 1))
         tr.lag += (target - tr.lag) * 0.2
     }
 
@@ -117,6 +119,12 @@ final class MotionEngine {
                                        longitude: k.c0.longitude + (k.c1.longitude - k.c0.longitude) * u)
         let dy = (k.c1.latitude - k.c0.latitude) * 111_320, dx = (k.c1.longitude - k.c0.longitude) * 111_320 * cos(c.latitude * .pi / 180)
         return Pose(coordinate: c, bearing: hypot(dx, dy) > 1 ? (atan2(dx, dy) * 180 / .pi + 360).truncatingRemainder(dividingBy: 360) : nil)
+    }
+
+    /// Unde e autobuzul pe traseu acum (metri de la începutul traseului), dacă merge pe traseu.
+    func along(_ id: String, now: TimeInterval) -> (shapeID: String, along: Double)? {
+        guard let k = frames[id], let sid = k.shapeID else { return nil }
+        return (sid, k.a0 + (k.a1 - k.a0) * k.u(now))
     }
 
     /// Se mișcă autobuzul în secunda asta? (harta redesenează doar dacă se mișcă unul din ecran)

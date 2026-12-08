@@ -114,7 +114,7 @@ struct LineView: View {
         .task(id: "\(route.route_id)|\(direction)|\(patterns.count)") {
             while !Task.isCancelled {
                 await loadLive()
-                try? await Task.sleep(for: .seconds(10))
+                try? await Task.sleep(for: .seconds(10 * EnergyStore.current.refreshScale))
             }
         }
     }

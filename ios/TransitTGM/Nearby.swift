@@ -202,9 +202,9 @@ struct NearbyScreen: View {
             }
         }
         .task {
-            // la 20 s cât timp ecranul e deschis (sosirile se schimbă); se oprește singur când pleci de pe ecran
+            // la 20 s (40 s în Economie) cât timp ecranul e deschis; se oprește singur când pleci de pe ecran
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(20))
+                try? await Task.sleep(for: .seconds(20 * EnergyStore.current.refreshScale))
                 if let l = location.location { await store.refresh(at: l, force: true) }
             }
         }

@@ -7,6 +7,7 @@ struct TransitTGMApp: App {
     @State private var location = LocationService()
     @State private var catalog = CatalogStore()
     @State private var favs = FavoritesStore()
+    @State private var energy = EnergyStore()
     @AppStorage("theme") private var theme = AppTheme.system.rawValue
     @Environment(\.scenePhase) private var scenePhase
 
@@ -18,6 +19,7 @@ struct TransitTGMApp: App {
                 .environment(location)
                 .environment(catalog)
                 .environment(favs)
+                .environment(energy)
                 .preferredColorScheme(AppTheme(rawValue: theme)?.scheme)
                 .onAppear { Task { await catalog.load() } }
                 // Datele live (push + listă) doar cât timp harta e pe ecran și aplicația e activă;
@@ -30,6 +32,11 @@ struct TransitTGMApp: App {
                 }
                 .onChange(of: app.tab, initial: true) { _, tab in
                     if tab == .map { live.start() } else { live.stop() }
+                }
+                // Economie (aleasă sau Low Power Mode): fără push, lista la 20 s
+                .onChange(of: energy.mode, initial: true) { _, m in
+                    live.economy = m == .economy
+                    location.economy = m == .economy
                 }
         }
     }
@@ -62,6 +69,16 @@ final class AppState {
     var following = false
     /// Stația selectată (card cu sosirile).
     var selectedStop: Platform?
+    /// Stația ta când urmărești un autobuz (din „Aproape” sau din panoul stației): harta arată traseul rămas până
+    /// la ea, minutele în dreptul stației și încadrează autobuzul + stația (ca la Uber: „ajunge în 3 min”).
+    struct FollowStop: Equatable {
+        let platform: Platform
+        var arrival: Date?
+        var source: String?
+    }
+    var followStop: FollowStop?
+    /// Cât mai are autobuzul urmărit până la stația ta (m, rotunjit la 10 m) – îl calculează harta o dată pe secundă.
+    var followRemaining: Int?
     /// Doar o linie pe hartă (din căutare): un singur sens (Tur/Retur) – traseul, stațiile ca puncte, autobuzele lui.
     private(set) var lineFilter: RouteInfo?
     private(set) var linePatterns: [RoutePattern] = []
@@ -82,6 +99,8 @@ final class AppState {
         selectedVehicleID = nil
         following = false
         selectedStop = nil
+        followStop = nil
+        followRemaining = nil
         guard let r else { return }
         Task { @MainActor in
             if let p: [RoutePattern] = try? await API.rpc("route_patterns", ["p_route_id": r.route_id]), lineFilter?.route_id == r.route_id {
@@ -93,17 +112,33 @@ final class AppState {
     /// Din „Aproape”: du-mă la autobuz (îl urmărește) sau, dacă nu e live, la stație.
     func show(departure d: Departure, line: NearbyLine) {
         select(line: nil)
+        let stop = Platform(platform_id: line.platform_id, stop_id: line.stop_id, name: line.stop_name,
+                            lat: line.stop_lat, lon: line.stop_lon, routes: nil, toward: nil)
         if let v = d.vehicle_id, d.source == "gps" {
-            selectedStop = nil
-            selectedVehicleID = v
-            following = true
+            follow(vehicle: v, to: stop, arrival: d.arrival_at, source: d.source)
         } else {
             selectedVehicleID = nil
             following = false
-            selectedStop = Platform(platform_id: line.platform_id, stop_id: line.stop_id, name: line.stop_name,
-                                    lat: line.stop_lat, lon: line.stop_lon, routes: nil, toward: nil)
+            selectedStop = stop
         }
         tab = .map
+    }
+
+    /// Urmărește autobuzul `v` până la stația ta (fără stație: doar îl urmărește).
+    func follow(vehicle v: String, to stop: Platform?, arrival: Date?, source: String?) {
+        selectedStop = nil
+        selectedVehicleID = v
+        followStop = stop.map { FollowStop(platform: $0, arrival: arrival, source: source) }
+        followRemaining = nil
+        following = true
+    }
+
+    /// Închide autobuzul selectat (și urmărirea).
+    func clearVehicle() {
+        selectedVehicleID = nil
+        following = false
+        followStop = nil
+        followRemaining = nil
     }
 }
 
@@ -114,6 +149,10 @@ enum AppTheme: String, CaseIterable {
 }
 
 enum Config {
+    /// Stilurile Transit TGM (în aplicație, generate cu ios/tools/make_map_styles.py din Positron / OpenFreeMap).
+    /// Dacă lipsesc din pachet (proiect negenerat) sau nu se încarcă, harta trece pe Positron / Dark de pe rețea.
+    static let styleTGMLight = Bundle.main.url(forResource: "tgm-light", withExtension: "json") ?? styleLight
+    static let styleTGMDark = Bundle.main.url(forResource: "tgm-dark", withExtension: "json") ?? styleDark
     static let supabaseURL = URL(string: "https://bsnolotunngmugfkmjzr.supabase.co")!
     /// Cheie publică (doar citire, protejată de RLS) – aceeași ca pe web.
     static let supabaseKey = "sb_publishable_acvyzE58MMrcjtctZiXpgQ_0goCTuOt"

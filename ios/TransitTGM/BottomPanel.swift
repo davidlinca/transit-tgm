@@ -121,7 +121,7 @@ struct StopPanelContent: View {
             while !Task.isCancelled {
                 arrivals = await StopArrivalsLoader.load(platform, catalog: catalog, limit: 8)
                 loaded = true
-                try? await Task.sleep(for: .seconds(15))
+                try? await Task.sleep(for: .seconds(15 * EnergyStore.current.refreshScale))
             }
         }
     }
@@ -142,10 +142,9 @@ struct StopPanelContent: View {
         .contentShape(Rectangle())
     }
 
+    /// Sosire live → harta urmărește autobuzul până la stația asta (traseul rămas, minutele în dreptul stației).
     private func open(_ a: StopArrival) {
         guard a.source == "gps", let v = a.vehicle_id else { return }
-        app.selectedStop = nil
-        app.selectedVehicleID = v
-        app.following = true
+        app.follow(vehicle: v, to: platform, arrival: a.arrival_at, source: a.source)
     }
 }

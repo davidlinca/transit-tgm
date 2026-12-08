@@ -24,6 +24,11 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
 
     var denied: Bool { status == .denied || status == .restricted }
 
+    /// Economie: actualizare abia după 100 m de mers (altfel 50 m).
+    @ObservationIgnored var economy = false {
+        didSet { if economy != oldValue { manager.distanceFilter = economy ? 100 : 50 } }
+    }
+
     func start() {
         if status == .notDetermined { manager.requestWhenInUseAuthorization(); return }
         guard !denied else { return }

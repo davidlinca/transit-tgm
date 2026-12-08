@@ -148,7 +148,7 @@ struct SearchSheet: View {
                         ForEach(stops) { p in
                             Button {
                                 if let onPickStop { onPickStop(p); dismiss(); return }
-                                app.select(line: nil); app.selectedStop = p; app.selectedVehicleID = nil; app.tab = .map; dismiss()
+                                app.select(line: nil); app.selectedStop = p; app.clearVehicle(); app.tab = .map; dismiss()
                             } label: {
                                 HStack(spacing: 12) {
                                     Image(systemName: "mappin.circle.fill").font(.title2).foregroundStyle(Color.brand)

@@ -26,6 +26,8 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSLocationWhenInUseUsageDescription: "Transit TGM folosește locația ca să-ți arate stațiile din apropiere. Locația rămâne pe telefon."
         ITSAppUsesNonExemptEncryption: false
+        # modul Fluid: harta și autobuzele pot folosi 120 Hz pe ecranele ProMotion
+        CADisableMinimumFrameDurationOnPhone: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ro.transittgm.app

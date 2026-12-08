@@ -46,6 +46,15 @@ final class LiveStore {
     }
 
     @ObservationIgnored private var task: Task<Void, Never>?
+    /// Economie: fără push (websocket deschis = radio activ), doar lista la 20 s.
+    @ObservationIgnored var economy = false {
+        didSet {
+            guard economy != oldValue else { return }
+            motion.maxLag = economy ? 32 : 22                 // pozițiile vin mai rar → redăm puțin mai în urmă
+            guard task != nil else { return }
+            if economy { realtime.stop(); isPushLive = false } else { realtime.start() }
+        }
+    }
     private let decoder: JSONDecoder = {
         let d = JSONDecoder()
         d.dateDecodingStrategy = .custom { dec in
@@ -59,12 +68,12 @@ final class LiveStore {
     func start() {
         guard task == nil else { return }
         motion.resync()   // după o pauză: autobuzele apar direct la locul lor, fără să „recupereze” pe hartă
-        realtime.start()
+        if !economy { realtime.start() }
         task = Task { [weak self] in
             if self?.shapes.shapes.isEmpty == true { await self?.shapes.load() }   // traseele: o dată, apoi din cache
             while !Task.isCancelled {
                 await self?.refresh()
-                let wait: Double = (self?.isPushLive ?? false) ? 30 : 10
+                let wait: Double = (self?.economy ?? false) ? 20 : (self?.isPushLive ?? false) ? 30 : 10
                 try? await Task.sleep(for: .seconds(wait))
             }
         }
