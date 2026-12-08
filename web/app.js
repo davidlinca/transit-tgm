@@ -5,7 +5,7 @@ const SUPABASE_KEY = 'sb_publishable_acvyzE58MMrcjtctZiXpgQ_0goCTuOt'; // cheie 
 const STYLES = { clean: 'https://tiles.openfreemap.org/styles/positron', liberty: 'https://tiles.openfreemap.org/styles/liberty', dark: 'https://tiles.openfreemap.org/styles/dark' };
 const STYLE_ORDER = ['clean', 'liberty', 'dark'];
 const CENTER = [24.5575, 46.5425];
-const MODEL_SCALE = 2.2;             // macheta e exagerată ca să se vadă bine
+const MODEL_SCALE = 2.2;             // macheta e exagerată ca să se vadă bine (de departe); de aproape tinde spre mărimea reală
 const MODEL_MIN_ZOOM = 15;
 const STALE_MS = 3 * 60 * 1000;      // autobuz fără poziție nouă de 3 min → îl ascundem
 
@@ -260,9 +260,9 @@ function roundedRect(fwd, back, hw, rFront, rBack) {
   pts.push(pts[0]);
   return pts;
 }
-function placeRing(local, lon, lat, bearing) {
+function placeRing(local, lon, lat, bearing, k = MODEL_SCALE) {
   const mLon = 111320 * Math.cos(lat * Math.PI / 180), b = bearing * Math.PI / 180;
-  const fx = Math.sin(b), fy = Math.cos(b), rx = Math.cos(b), ry = -Math.sin(b), k = MODEL_SCALE;
+  const fx = Math.sin(b), fy = Math.cos(b), rx = Math.cos(b), ry = -Math.sin(b);
   return local.map(([f, r]) => [lon + k * (f * fx + r * rx) / mLon, lat + k * (f * fy + r * ry) / 111320]);
 }
 // [contur, de la (m), până la (m), culoare | null = culoarea liniei]
@@ -277,6 +277,50 @@ const BUS_PARTS = [
 ];
 const BUS_SHADOW = roundedRect(6.5, 6.3, 1.6, 1, .8);
 
+// ---------- Machetele nu se calcă una pe alta ----------
+// 1) De aproape, macheta se apropie de mărimea reală (×2,2 la zoom 15 → ×1,15 de la zoom 17,5).
+// 2) Fiecare autobuz merge pe banda din dreapta → cele din sensuri opuse nu se mai suprapun.
+// 3) Cele din același sens prea apropiate (stație, capăt, autobuze „lipite”) stau la coadă, unul în spatele celuilalt.
+// Doar afișare: poziția și ETA rămân neatinse; decalajul se schimbă lin (~0,5 s), fără sărituri.
+const BUS_LEN = 12, BUS_HALF_W = 1.27, QUEUE_GAP = 1.5;
+const busOffset = new Map();   // vehicle_id → [dx, dy] în metri, netezit
+function modelScale(zoom) { return Math.min(MODEL_SCALE, Math.max(1.15, MODEL_SCALE - (zoom - MODEL_MIN_ZOOM) * .42)); }
+function declutter(items, s) {
+  const L = BUS_LEN * s, W2 = 2 * BUS_HALF_W * s + .4 * s, lane = (BUS_HALF_W + .25) * s, keep = L + QUEUE_GAP * s;
+  for (const it of items) {
+    const br = it.b * Math.PI / 180; it.fx = Math.sin(br); it.fy = Math.cos(br);
+    it.ox = it.fy * lane; it.oy = -it.fx * lane;              // banda din dreapta sensului de mers
+  }
+  for (let pass = 0; pass < 8; pass++) {
+    let moved = false;
+    for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
+      const a = items[i], c = items[j];
+      const dx = c.x + c.ox - a.x - a.ox, dy = c.y + c.oy - a.y - a.oy;
+      if (Math.abs(dx) > keep || Math.abs(dy) > keep) continue;
+      const dot = a.fx * c.fx + a.fy * c.fy;
+      // axa comună (pentru sens opus întoarcem unul dintre ele)
+      const sx = dot >= 0 ? c.fx : -c.fx, sy = dot >= 0 ? c.fy : -c.fy, n = Math.hypot(a.fx + sx, a.fy + sy) || 1;
+      const ux = (a.fx + sx) / n, uy = (a.fy + sy) / n, along = dx * ux + dy * uy, side = dy * ux - dx * uy;
+      if (Math.abs(dot) < .5) {                                 // se intersectează (colț de stradă): îi depărtăm
+        const d = Math.hypot(dx, dy) || .01, need = .55 * L - d;
+        if (need <= 0) continue;
+        a.ox -= dx / d * need / 2; a.oy -= dy / d * need / 2; c.ox += dx / d * need / 2; c.oy += dy / d * need / 2; moved = true;
+      } else if (Math.abs(side) >= W2 || Math.abs(along) >= (dot > 0 ? keep : L) - .01) continue;
+      else if (dot > 0) {                                       // același sens: cel din spate stă la coadă
+        // ordinea reală (din pozițiile GPS) decide cine e în spate, nu decalajele de până acum
+        const aheadC = (c.x - a.x) * ux + (c.y - a.y) * uy >= 0, rear = aheadC ? a : c, need = aheadC ? keep - along : keep + along;
+        if (need <= .01) continue;
+        rear.ox -= ux * need; rear.oy -= uy * need; moved = true;
+      } else {                                                  // sens opus: se dau în lături, fiecare spre dreapta lui
+        const need = (W2 - Math.abs(side)) / 2, sg = side >= 0 ? 1 : -1, px = -uy * sg, py = ux * sg;
+        a.ox -= px * need; a.oy -= py * need; c.ox += px * need; c.oy += py * need; moved = true;
+      }
+    }
+    if (!moved) break;
+  }
+  return items;
+}
+
 let lastFrame = 0;
 function frame(ts) {
   requestAnimationFrame(frame);
@@ -284,10 +328,29 @@ function frame(ts) {
   lastFrame = ts;
   const positions = engine.frame(), pts = [], models = [];
   const focusRoute = selected?.kind === 'vehicle' ? routeOf(tracks.get(selected.id)?.v ?? {})?.id : null;
-  const showModels = map.getZoom() >= MODEL_MIN_ZOOM - .3;
+  const zoom = map.getZoom(), showModels = zoom >= MODEL_MIN_ZOOM - .3, s = modelScale(zoom);
+  // Decalaje anti-suprapunere, doar pentru machetele din ecran (+ o margine)
+  const offsets = new Map();
+  if (showModels) {
+    const bb = map.getBounds(), c0 = map.getCenter(), mLon = 111320 * Math.cos(c0.lat * Math.PI / 180), items = [];
+    const padLon = (bb.getEast() - bb.getWest()) * .2, padLat = (bb.getNorth() - bb.getSouth()) * .2;
+    for (const t of visibleTracks()) {
+      const p = positions.get(t.v.vehicle_id); if (!p) continue;
+      if (p.lon < bb.getWest() - padLon || p.lon > bb.getEast() + padLon || p.lat < bb.getSouth() - padLat || p.lat > bb.getNorth() + padLat) continue;
+      items.push({ id: t.v.vehicle_id, x: (p.lon - c0.lng) * mLon, y: (p.lat - c0.lat) * 111320, b: p.bearing ?? 0 });
+    }
+    for (const it of declutter(items, s)) {
+      const cur = busOffset.get(it.id) ?? [it.ox, it.oy];
+      cur[0] += (it.ox - cur[0]) * .15; cur[1] += (it.oy - cur[1]) * .15;
+      busOffset.set(it.id, cur);
+      offsets.set(it.id, [cur[0] / mLon, cur[1] / 111320]);
+    }
+    for (const id of busOffset.keys()) if (!offsets.has(id)) busOffset.delete(id);
+  } else busOffset.clear();
   for (const t of visibleTracks()) {
     const p = positions.get(t.v.vehicle_id); if (!p) continue;
-    const lon = p.lon, lat = p.lat;
+    const off = offsets.get(t.v.vehicle_id);
+    const lon = p.lon + (off?.[0] ?? 0), lat = p.lat + (off?.[1] ?? 0);
     const r = routeOf(t.v);
     const color = r?.color ?? '#94A3B8';           // fără linie (garaj, tranzit): gri
     const isSel = selected?.kind === 'vehicle' && selected.id === t.v.vehicle_id;
@@ -298,11 +361,11 @@ function frame(ts) {
       properties: { id: t.v.vehicle_id, label: r ? r.short : '–', color, textColor: r?.text ?? '#fff', selected: isSel, opacity,
                     dep: r && t.v.departs_at ? hhmm(t.v.departs_at) : '' } });
     if (showModels) {
-      models.push({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [placeRing(BUS_SHADOW, lon, lat, p.bearing)] },
+      models.push({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [placeRing(BUS_SHADOW, lon, lat, p.bearing, s)] },
         properties: { id: t.v.vehicle_id, kind: 'shadow' } });
       for (const [shape, b, h, c] of BUS_PARTS)
-        models.push({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [placeRing(shape, lon, lat, p.bearing)] },
-          properties: { id: t.v.vehicle_id, kind: 'body', color: c ?? color, base: b * MODEL_SCALE, height: h * MODEL_SCALE } });
+        models.push({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [placeRing(shape, lon, lat, p.bearing, s)] },
+          properties: { id: t.v.vehicle_id, kind: 'body', color: c ?? color, base: b * s, height: h * s } });
     }
     if (isSel && follow) map.easeTo({ center: [lon, lat], duration: 0 });
   }
