@@ -82,4 +82,23 @@ assert.ok(Math.abs(at(165) - v * (165 - PLAYBACK_DELAY_S)) < 60, `nu a recuperat
   assert.ok(withP.med < 25, `eroare mediană cu profil prea mare: ${withP.med.toFixed(1)} m`);
   console.log(`motion.test profil: eroare mediană ${withP.med.toFixed(1)} m (p90 ${withP.p90.toFixed(0)}) vs ${without.med.toFixed(1)} m fără profil`);
 }
+// fără traseu (ocol): GPS la 12 s, autobuzul trebuie să meargă continuu, fără opriri de câteva secunde și fără salturi
+{
+  const e4 = new MotionEngine();
+  let still = 0, maxStill = 0, maxJump = 0, prev: { lon: number } | null = null;
+  for (let ms = 0; ms <= 200_000; ms += 100) {
+    const t = ms / 1000;
+    if (Math.abs(t % 12) < 1e-9) e4.update({ id: 'x', lon: lonAt(6 * t), lat: 46.54, gpsTime: T0 + ms, speedKmh: null, bearing: null, shapeId: null, routeId: null });
+    const q = e4.frame(T0 + ms).get('x')!;
+    if (prev && t > 30) {
+      const d = (q.lon - prev.lon) * 111320 * Math.cos((46.54 * Math.PI) / 180);
+      maxJump = Math.max(maxJump, d);
+      still = d < 0.03 ? still + 0.1 : 0;
+      maxStill = Math.max(maxStill, still);
+    }
+    prev = q;
+  }
+  assert.ok(maxStill < 1, `fără traseu: stă pe loc ${maxStill.toFixed(1)} s`);
+  assert.ok(maxJump < 2, `fără traseu: salt de ${maxJump.toFixed(1)} m într-un cadru`);
+}
 console.log(`motion.test: ok (pas maxim ${maxStep.toFixed(1)} m/cadru)`);
