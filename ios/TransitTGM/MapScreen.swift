@@ -32,6 +32,7 @@ struct MapScreen: View {
     @Environment(\.colorScheme) private var scheme
     @AppStorage("mapStyle") private var styleRaw = MapStyleChoice.auto.rawValue
     @AppStorage("showStops") private var showStops = true
+    @AppStorage("showIdle") private var showIdle = false
     @State private var is3D = false
     @State private var locateTick = 0
     @State private var panelHeight: CGFloat = 60
@@ -43,7 +44,7 @@ struct MapScreen: View {
     var body: some View {
         ZStack {
             TransitMapView(styleURL: style.url(dark: scheme == .dark), darkMap: style.isDark(scheme == .dark),
-                           showStops: showStops, is3D: is3D, locateTick: locateTick, bottomInset: panelHeight)
+                           showStops: showStops, showIdle: showIdle, is3D: is3D, locateTick: locateTick, bottomInset: panelHeight)
                 .ignoresSafeArea()
 
             VStack(spacing: 10) {
@@ -124,6 +125,7 @@ struct MapScreen: View {
                     ForEach(MapStyleChoice.allCases, id: \.rawValue) { Text($0.title).tag($0.rawValue) }
                 }
                 Toggle("Stații", isOn: $showStops)
+                Toggle("Autobuze fără linie", isOn: $showIdle)
             } label: {
                 Image(systemName: "square.3.layers.3d").frame(width: 46, height: 46)
             }
@@ -258,6 +260,7 @@ struct TransitMapView: UIViewRepresentable {
     let styleURL: URL
     let darkMap: Bool
     let showStops: Bool
+    let showIdle: Bool
     let is3D: Bool
     let locateTick: Int
     let bottomInset: CGFloat
@@ -281,6 +284,8 @@ struct TransitMapView: UIViewRepresentable {
     func updateUIView(_ map: MLNMapView, context: Context) {
         let c = context.coordinator
         c.darkMap = darkMap
+        c.showIdle = showIdle
+        c.setActive(app.tab == .map)
         if map.styleURL != styleURL { map.styleURL = styleURL }
         if map.contentInset.bottom != bottomInset {
             map.setContentInset(UIEdgeInsets(top: 0, left: 0, bottom: bottomInset, right: 0), animated: true, completionHandler: nil)
@@ -298,6 +303,9 @@ struct TransitMapView: UIViewRepresentable {
         let app: AppState
         var lastLocateTick = 0
         var darkMap = false
+        var showIdle = false
+        private var active = false
+        private var gpsOff: DispatchWorkItem?
         private weak var map: MLNMapView?
         private var source: MLNShapeSource?
         private var link: CADisplayLink?
@@ -305,6 +313,7 @@ struct TransitMapView: UIViewRepresentable {
         private var images = Set<String>()
         private var shownBearing: [String: Double] = [:]
         private var lastFrame: CFTimeInterval = 0
+        private var lastCount = -1
         private var redrawUntil: CFTimeInterval = 0
         private var stops: [Platform] = []
         private var stopsKey = ""
@@ -540,32 +549,43 @@ struct TransitMapView: UIViewRepresentable {
             if link == nil {
                 let l = CADisplayLink(target: self, selector: #selector(frame(_:)))
                 l.add(to: .main, forMode: .common)
+                l.isPaused = !active
                 link = l
                 updateFrameRate()
             }
         }
 
-        @objc private func appActive() { live.motion.resync(); tick(); link?.isPaused = false }
+        /// Harta lucrează doar când e pe ecran: pe pagina „Aproape” calculul și desenarea se opresc (audit 8 dec).
+        func setActive(_ on: Bool) {
+            guard on != active else { return }
+            active = on
+            link?.isPaused = !on
+            if on { live.motion.resync(); tick() }
+            else { map?.showsUserLocation = false; if camera == .myLocation { camera = .user } }
+        }
+
+        @objc private func appActive() { guard active else { return }; live.motion.resync(); tick(); link?.isPaused = false }
         @objc private func appInactive() {
             link?.isPaused = true
             map?.showsUserLocation = false          // GPS-ul telefonului oprit în fundal
             if camera == .myLocation { camera = .user }
         }
 
-        /// 30 fps normal; 15 fps în Low Power Mode, când telefonul e cald sau harta e departe (zoom < 12).
+        /// 30 fps normal; 15 fps în Low Power Mode, când telefonul e cald sau harta e departe (zoom < 14: acolo un
+        /// autobuz se mută sub un pixel pe cadru).
         @objc private func updateFrameRate() {
             DispatchQueue.main.async { [weak self] in
                 guard let self, let link = self.link else { return }
                 let pi = ProcessInfo.processInfo
                 let saving = pi.isLowPowerModeEnabled || pi.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
-                let far = (self.map?.zoomLevel ?? 14) < 12
+                let far = (self.map?.zoomLevel ?? 14) < 14
                 let fps: Float = saving || far ? 15 : 30
                 link.preferredFrameRateRange = CAFrameRateRange(minimum: fps / 2, maximum: fps, preferred: fps)
             }
         }
 
         private func tick() {
-            guard UIApplication.shared.applicationState == .active else { return }
+            guard active, UIApplication.shared.applicationState == .active else { return }
             live.motion.tick()
             redrawUntil = CACurrentMediaTime() + 1.1
             if case .follow(let id) = camera, let map, let p = live.motion.pose(id, now: Date().timeIntervalSince1970 + 1) {
@@ -577,12 +597,12 @@ struct TransitMapView: UIViewRepresentable {
         }
 
         @objc private func frame(_ l: CADisplayLink) {
-            guard let map, let source, let style = map.style else { return }
+            guard active, let map, let source, let style = map.style else { return }
             let t = l.targetTimestamp
-            guard t < redrawUntil || live.motion.anyMoving(now: Date().timeIntervalSince1970) else { return }
             let dt = lastFrame > 0 ? min(0.2, t - lastFrame) : 0.033
-            lastFrame = t
             let now = Date().timeIntervalSince1970 + (t - CACurrentMediaTime())
+            // redesenăm doar dacă se mișcă (sau se rotește) un autobuz DIN ECRAN, ori harta tocmai s-a schimbat
+            var changed = t < redrawUntil
             let sel = app.selectedVehicleID, only = app.lineFilter?.route_id
             let onlyDir = only == nil ? nil : app.currentPattern?.direction_id
             let vb = map.visibleCoordinateBounds
@@ -590,6 +610,7 @@ struct TransitMapView: UIViewRepresentable {
             var features: [MLNPointFeature] = []
             for (id, v) in live.vehicles {
                 if let only, id != sel, v.route_id != only || (onlyDir != nil && v.direction_id != onlyDir) { continue }  // doar linia + sensul ales
+                if v.route_id == nil, !showIdle, id != sel { continue }      // garaj / tranzit: ascunse implicit
                 guard let p = live.motion.pose(id, now: now) else { continue }
                 let c = p.coordinate
                 guard id == sel || (c.latitude > vb.sw.latitude - padLat && c.latitude < vb.ne.latitude + padLat
@@ -598,9 +619,11 @@ struct TransitMapView: UIViewRepresentable {
                 var br = shownBearing[id] ?? p.bearing ?? 0
                 if let target = p.bearing {
                     let d = ((target - br + 540).truncatingRemainder(dividingBy: 360)) - 180
+                    if abs(d) > 0.5 { changed = true }
                     br = (br + d * (1 - exp(-dt / 0.25)) + 360).truncatingRemainder(dividingBy: 360)
                 }
                 shownBearing[id] = br
+                if !changed, live.motion.isMoving(id, now: now) { changed = true }
                 let hex = v.route_color ?? "#94A3B8"
                 let name = BusSprite.name(hex)
                 if !images.contains(name) {
@@ -614,6 +637,10 @@ struct TransitMapView: UIViewRepresentable {
                                 "color": hex, "textColor": v.route_text_color ?? "#FFFFFF", "opacity": opacity]
                 features.append(f)
             }
+            if features.count != lastCount { changed = true }
+            guard changed else { return }
+            lastCount = features.count
+            lastFrame = t
             source.shape = MLNShapeCollectionFeature(shapes: features)
         }
 
@@ -636,6 +663,20 @@ struct TransitMapView: UIViewRepresentable {
             camera = .myLocation
             map.showsUserLocation = true
             map.setUserTrackingMode(.follow, animated: true, completionHandler: nil)
+            scheduleGPSOff()
+        }
+
+        /// GPS-ul nu rămâne pornit la nesfârșit: după 2 min se oprește, dacă nu mai urmărești locația ta.
+        private func scheduleGPSOff() {
+            gpsOff?.cancel()
+            let w = DispatchWorkItem { [weak self] in
+                guard let self, let map = self.map else { return }
+                if self.camera == .myLocation, map.userTrackingMode != .none { self.scheduleGPSOff(); return }
+                map.showsUserLocation = false
+                if self.camera == .myLocation { self.camera = .user }
+            }
+            gpsOff = w
+            DispatchQueue.main.asyncAfter(deadline: .now() + 120, execute: w)
         }
 
         func mapView(_ mapView: MLNMapView, regionWillChangeWith reason: MLNCameraChangeReason, animated: Bool) {

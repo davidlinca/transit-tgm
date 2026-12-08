@@ -19,6 +19,7 @@ struct NearbyLine: Decodable, Identifiable, Hashable {
     let route_text_color: String?
     let headsign: String?
     let platform_id: String
+    let stop_id: String?
     let stop_name: String
     let stop_lat: Double
     let stop_lon: Double
@@ -32,16 +33,24 @@ struct NearbyLine: Decodable, Identifiable, Hashable {
 /// Regulile (aceleași ca pe web, unde e cazul):
 /// - mers pe jos: 80 m/min (≈ 4,8 km/h), distanța în linie dreaptă × 1,25 (străzile nu sunt drepte), minim 1 min;
 /// - „acum” doar autobuz urmărit GPS la ≤ 150 m și ≤ 60 s; „în stație” la ≤ 30 m; altfel minute, minim 1;
-/// - prinzi autobuzul dacă ajungi în stație înainte de el; arătăm prima plecare pe care o poți prinde;
-/// - „pleacă acum” când ai ≤ 1 min de rezervă, „pleacă în X min” când ai mai mult.
+/// - prinzi autobuzul dacă ajungi în stație înainte de el, cu o marjă după cât de sigură e ora (audit 8 dec):
+///   GPS sub 5 min → 0; GPS mai departe → 0,5 min; orar / estimat / neconfirmat → 1 min; peste 20 min → +1 min
+///   (testul ETA: eroare mediană 20 s la 0–5 min, 131 s peste 20 min);
+/// - arătăm prima plecare pe care o poți prinde; „pleacă acum” la ≤ 1 min de rezervă, „pleacă în X min” altfel.
 enum Catch {
     static func walkMinutes(_ meters: Int) -> Int { max(1, Int((Double(meters) * 1.25 / 80).rounded(.up))) }
 
     enum Status: Equatable { case missed, goNow, leaveIn(Int) }
 
+    static func margin(_ d: Departure, eta: Double) -> Double {
+        var m = d.source == "gps" ? (eta < 5 ? 0 : 0.5) : 1
+        if eta > 20 { m += 1 }
+        return m
+    }
+
     static func status(_ d: Departure, walk: Int, now: Date = Date()) -> Status {
         let eta = d.arrival_at.timeIntervalSince(now) / 60
-        let spare = eta - Double(walk)
+        let spare = eta - margin(d, eta: eta) - Double(walk)
         if spare < 0 { return .missed }
         if spare <= 1 { return .goNow }
         return .leaveIn(Int(spare.rounded(.down)))
@@ -174,7 +183,7 @@ struct NearbyScreen: View {
                         .buttonStyle(.plain)
                 }
             } footer: {
-                Text("Sosirile cu \(Image(systemName: "dot.radiowaves.up.forward")) sunt după GPS-ul autobuzului; celelalte, după orar. Timpul de mers pe jos e estimat.")
+                Text("„live” = după GPS-ul autobuzului; „estimat” = autobuzul e încă pe sensul opus; „orar” = după orarul publicat. Timpul de mers pe jos e estimat.")
             }
         }
         .listStyle(.insetGrouped)
@@ -219,15 +228,33 @@ struct NearbyRow: View {
         let next = line.departures.first { $0.arrival_at > d.arrival_at }
         return VStack(alignment: .trailing, spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: 2) {
-                if d.source == "gps" { Image(systemName: "dot.radiowaves.up.forward").font(.caption.weight(.bold)).foregroundStyle(.green) }
                 Text(t.big).font(.title2.weight(.bold)).monospacedDigit()
                 if let s = t.small { Text(s).font(.caption.weight(.semibold)) }
             }
             .foregroundStyle(missed ? Color.secondary : d.source == "gps" ? Color.green : Color.primary)
+            SourceTag(source: d.source)
             if let n = next {
                 let nt = Catch.etaText(n, now: now)
                 Text("apoi \(nt.big)\(nt.small.map { " " + $0 } ?? "")").font(.caption).foregroundStyle(.secondary)
             }
+        }
+    }
+}
+
+/// Sursa sosirii, mereu vizibilă (regula proiectului): live (GPS), estimat (autobuzul e pe sensul opus), orar.
+struct SourceTag: View {
+    let source: String
+    var body: some View {
+        switch source {
+        case "gps":
+            Label("live", systemImage: "dot.radiowaves.up.forward").labelStyle(.titleAndIcon)
+                .font(.caption2.weight(.bold)).foregroundStyle(.green)
+        case "estimat":
+            Text("estimat").font(.caption2.weight(.semibold)).foregroundStyle(.orange)
+        case "neconfirmat":
+            Text("neconfirmat").font(.caption2).foregroundStyle(.secondary)
+        default:
+            Text("orar").font(.caption2).foregroundStyle(.secondary)
         }
     }
 }

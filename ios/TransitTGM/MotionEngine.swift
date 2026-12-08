@@ -119,9 +119,10 @@ final class MotionEngine {
         return Pose(coordinate: c, bearing: hypot(dx, dy) > 1 ? (atan2(dx, dy) * 180 / .pi + 360).truncatingRemainder(dividingBy: 360) : nil)
     }
 
-    /// Se mișcă vreun autobuz în secunda asta? (dacă nu, nu redesenăm)
-    func anyMoving(now: TimeInterval) -> Bool {
-        frames.values.contains { k in k.u(now) < 1 && (k.a1 != k.a0 || k.c0.latitude != k.c1.latitude || k.c0.longitude != k.c1.longitude) }
+    /// Se mișcă autobuzul în secunda asta? (harta redesenează doar dacă se mișcă unul din ecran)
+    func isMoving(_ id: String, now: TimeInterval) -> Bool {
+        guard let k = frames[id] else { return false }
+        return k.u(now) < 1 && (k.a1 != k.a0 || k.c0.latitude != k.c1.latitude || k.c0.longitude != k.c1.longitude)
     }
 
     // MARK: - Interpolare pe poziții reale

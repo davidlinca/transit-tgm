@@ -17,10 +17,17 @@ struct TransitTGMApp: App {
                 .environment(location)
                 .environment(catalog)
                 .preferredColorScheme(AppTheme(rawValue: theme)?.scheme)
-                .onAppear { live.start(); Task { await catalog.load() } }
+                .onAppear { Task { await catalog.load() } }
+                // Datele live (push + listă) doar cât timp harta e pe ecran și aplicația e activă;
+                // în fundal: fără date, fără GPS. La revenire: autobuzele apar direct la locul lor.
                 .onChange(of: scenePhase) { _, phase in
-                    // În fundal: fără date, fără GPS. La revenire: autobuzele apar direct la locul lor.
-                    if phase == .active { live.start() } else { live.stop(); location.stop() }
+                    if phase == .active {
+                        if app.tab == .map { live.start() }
+                        Task { await catalog.load() }            // reîncearcă dacă prima pornire a fost fără internet
+                    } else { live.stop(); location.stop() }
+                }
+                .onChange(of: app.tab, initial: true) { _, tab in
+                    if tab == .map { live.start() } else { live.stop() }
                 }
         }
     }
@@ -91,7 +98,7 @@ final class AppState {
         } else {
             selectedVehicleID = nil
             following = false
-            selectedStop = Platform(platform_id: line.platform_id, stop_id: nil, name: line.stop_name,
+            selectedStop = Platform(platform_id: line.platform_id, stop_id: line.stop_id, name: line.stop_name,
                                     lat: line.stop_lat, lon: line.stop_lon, routes: nil, toward: nil)
         }
         tab = .map

@@ -92,7 +92,8 @@ final class LiveStore {
         do {
             let (data, resp) = try await URLSession.shared.data(for: req)
             guard (resp as? HTTPURLResponse)?.statusCode == 200 else { error = "Serverul nu răspunde"; return }
-            let rows = try decoder.decode([Vehicle].self, from: data)
+            // un rând stricat nu strică toată lista (îl sărim)
+            let rows = try decoder.decode([Lossy<Vehicle>].self, from: data).compactMap(\.value)
             let now = Date()
             var next: [String: Vehicle] = [:]
             for v in rows {
@@ -107,4 +108,10 @@ final class LiveStore {
             self.error = "Fără conexiune"
         }
     }
+}
+
+/// Decodare tolerantă: un element invalid devine nil, restul listei rămâne.
+struct Lossy<T: Decodable>: Decodable {
+    let value: T?
+    init(from decoder: Decoder) throws { value = try? T(from: decoder) }
 }

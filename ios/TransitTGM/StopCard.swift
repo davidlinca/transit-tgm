@@ -1,3 +1,4 @@
+import CoreLocation
 import SwiftUI
 
 /// O sosire într-o stație (din `stop_arrivals`).
@@ -16,12 +17,14 @@ struct StopArrival: Decodable, Identifiable, Hashable {
     var asDeparture: Departure { Departure(arrival_at: arrival_at, source: source, vehicle_id: vehicle_id, trip_id: trip_id, bus_m: distance_m, delay_s: nil) }
 }
 
-/// Cardul stației (jos pe hartă): numele, următoarele sosiri – minutele mari, „acum” / „în stație” doar după GPS,
+/// Cardul stației (jos pe hartă): numele, următoarele sosiri din AMBELE sensuri (toate peroanele cu același nume
+/// pe o rază de 300 m – în GTFS fiecare sens are de obicei stația lui), „acum” / „în stație” doar după GPS,
 /// sursa vizibilă; apăsare pe o sosire live → harta urmărește autobuzul. Se reîncarcă la 15 s cât e deschis.
 struct StopCard: View {
     let platform: Platform
     let onClose: () -> Void
     @Environment(AppState.self) private var app
+    @Environment(CatalogStore.self) private var catalog
     @State private var arrivals: [StopArrival] = []
     @State private var loaded = false
 
@@ -31,7 +34,7 @@ struct StopCard: View {
                 Image(systemName: "mappin.circle.fill").font(.title2).foregroundStyle(Color.brand)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(platform.name).font(.headline).lineLimit(1)
-                    if let t = platform.toward { Text("spre \(t)").font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
+                    Text("Ambele sensuri").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer(minLength: 0)
                 Button(action: onClose) { Image(systemName: "xmark").font(.subheadline.weight(.bold)).frame(width: 32, height: 32) }
@@ -44,9 +47,9 @@ struct StopCard: View {
             } else {
                 TimelineView(.periodic(from: .now, by: 15)) { ctx in
                     VStack(spacing: 0) {
-                        ForEach(arrivals.prefix(5)) { a in
+                        ForEach(arrivals.prefix(6)) { a in
                             Button { open(a) } label: { row(a, now: ctx.date) }.buttonStyle(.plain)
-                            if a.id != arrivals.prefix(5).last?.id { Divider() }
+                            if a.id != arrivals.prefix(6).last?.id { Divider() }
                         }
                     }
                 }
@@ -56,13 +59,37 @@ struct StopCard: View {
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .task(id: platform.platform_id) {
             while !Task.isCancelled {
-                if let r: [StopArrival] = try? await API.rpc("stop_arrivals", ["p_platform_id": platform.platform_id, "p_horizon_min": 60, "p_limit": 8]) {
-                    arrivals = r.filter { $0.arrival_at > Date().addingTimeInterval(-30) }
-                }
+                arrivals = await load()
                 loaded = true
                 try? await Task.sleep(for: .seconds(15))
             }
         }
+    }
+
+    /// Stațiile (stop_id) cu același nume, la ≤ 300 m: ambele sensuri.
+    private var stopIDs: [String] {
+        var ids = Set<String>()
+        if let s = platform.stop_id { ids.insert(s) }
+        let here = CLLocation(latitude: platform.lat, longitude: platform.lon)
+        for p in catalog.platforms where p.name == platform.name {
+            if let s = p.stop_id, CLLocation(latitude: p.lat, longitude: p.lon).distance(from: here) <= 300 { ids.insert(s) }
+        }
+        return Array(ids)
+    }
+
+    private func load() async -> [StopArrival] {
+        let ids = stopIDs
+        let calls: [[String: Any]] = ids.isEmpty
+            ? [["p_platform_id": platform.platform_id, "p_horizon_min": 60, "p_limit": 8]]
+            : ids.map { ["p_stop_id": $0, "p_horizon_min": 60, "p_limit": 8] }
+        var all: [StopArrival] = []
+        await withTaskGroup(of: [StopArrival].self) { g in
+            for c in calls { g.addTask { (try? await API.rpc("stop_arrivals", c)) ?? [] } }
+            for await r in g { all += r }
+        }
+        var seen = Set<String>()
+        return all.filter { $0.arrival_at > Date().addingTimeInterval(-30) && seen.insert($0.id).inserted }
+                  .sorted { $0.arrival_at < $1.arrival_at }
     }
 
     private func row(_ a: StopArrival, now: Date) -> some View {
@@ -72,7 +99,7 @@ struct StopCard: View {
             RouteBadge(label: a.route_short_name ?? "–", color: a.route_color, text: a.route_text_color, size: .small)
             Text(a.headsign.map { "spre \($0)" } ?? "—").font(.subheadline.weight(.medium)).lineLimit(1)
             Spacer(minLength: 4)
-            if live { Image(systemName: "dot.radiowaves.up.forward").font(.caption.weight(.bold)).foregroundStyle(.green) }
+            SourceTag(source: a.source)
             Text(t.big + (t.small.map { " " + $0 } ?? "")).font(.subheadline.weight(.bold)).monospacedDigit()
                 .foregroundStyle(live ? Color.green : a.source == "neconfirmat" ? Color.secondary : Color.primary)
         }
