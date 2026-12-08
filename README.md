@@ -66,6 +66,28 @@ Validare pe date reale (seara de 7 dec 2026, 84 de autobuze, replay pe 30 min): 
 
 Limite: întârzierea se presupune constantă până la stație (pe distanțe lungi estimăm ~1 min prea devreme); seara puține autobuze → de revalidat într-o zi lucrătoare la orele de vârf.
 
+## Treceri prin stații și punctualitate
+
+Din progresul autobuzelor pe cursă, baza de date înregistrează fiecare **trecere printr-o stație** (`stop_passages`): linia, cursa, stația, ora reală și ora din orar. Ora reală se interpolează între două citiri GPS consecutive (de regulă la 10–15 s una de alta).
+- Stații intermediare și prima stație: momentul în care autobuzul trece cu 10 m de stație (≈ plecarea), comparat cu ora de plecare din orar.
+- Ultima stație: sosirea (la 20 m de ea), comparată cu ora de sosire.
+- ~4 MB pe zi, păstrate oricât; pozițiile GPS brute se păstrează doar **3 zile** (curățenie zilnică la 03:05, `cleanup_raw_data`).
+
+Raportul (Supabase → SQL Editor, sau `POST /rest/v1/rpc/...`):
+
+```sql
+select * from punctuality_report('2026-12-08', '2026-12-08');            -- pe linie: % la timp / devreme / întârziat, mediană, p90, stația cea mai întârziată
+select * from punctuality_by_hour('2026-12-08', '2026-12-08');           -- pe ore
+select * from punctuality_by_hour('2026-12-08', '2026-12-08', '19');     -- o singură linie (route_id)
+```
+
+„La timp” = între 1 min devreme și 3 min întârziere (parametri `p_early_s`, `p_late_s`). Plecarea devreme e numărată separat: pentru călător e mai gravă decât întârzierea.
+
+## Traseele pe hartă
+
+- **Netezite pentru afișare** (`gtfs_shapes.display_coords`): traseele operatorului au punctele stațiilor inserate în linie, deci fac un zig-zag spre trotuar la fiecare stație (2 676 de cotituri de peste 60°). Le scoatem (plus punctele duplicate și vârfurile de câțiva metri) și rotunjim colțurile. Rezultat: 86 de cotituri de peste 60°, abatere mediană de 8 m față de original (exact zig-zag-urile eliminate). Pozițiile și ETA-urile se calculează în continuare pe geometria originală.
+- **Selecția unei linii** (meniul „Toate liniile” sau „Vezi linia” din cardul autobuzului): pe hartă rămân doar autobuzele, traseul și stațiile liniei. Cardul are **Tur / Retur**: sensul ales e evidențiat cu săgeți, celălalt estompat, iar lista stațiilor arată unde sunt acum autobuzele (🚌 înaintea stației spre care merg, cu întârzierea dacă e peste 2 min). Funcția din spate: `route_patterns(route_id)`.
+
 ## Pornire zilnică (telefon)
 
 Aplicația și harta web citesc direct din Supabase – nu mai trebuie pornit backend-ul. Ai nevoie de Node.js 20+ (LTS) pe laptop doar pentru serverul Expo.
@@ -161,6 +183,9 @@ Cheia publică (publishable) permite doar citire. Funcțiile se apelează cu `PO
 | Sosirile într-o stație | `rpc/stop_arrivals` `{p_platform_id}` sau `{p_stop_id}`, `p_horizon_min`, `p_limit` |
 | Traseul unei curse | `GET /rest/v1/gtfs_shapes?shape_id=eq.<id>` |
 | Starea colectorului | `rpc/collector_status` |
+| Linia pe sensuri (tur/retur, stații, traseu netezit) | `rpc/route_patterns` `{p_route_id}` |
+| Punctualitate | `rpc/punctuality_report`, `rpc/punctuality_by_hour` |
+| Treceri prin stații | `GET /rest/v1/stop_passages` |
 
 ### API backend local (opțional, dezvoltare)
 
@@ -190,7 +215,7 @@ Aplicația folosește implicit Supabase. Doar dacă vrei backend-ul local: creea
 
 ## Date colectate
 
-Fiecare poziție nouă ajunge în tabelul `positions` din Supabase (unică pe vehicul + timestamp GPS). Măsurat la pornire: ~80 de poziții la fiecare 15 s, ~360 de octeți pe rând cu indecși, adică în jur de **100 MB pe zi**. Pentru rapoartele de punctualitate pe 2–3 luni, pasul următor e să transformăm pozițiile brute în „treceri prin stații” (linie, cursă, stație, ora reală vs. ora din orar) și să păstrăm datele brute doar câteva zile.
+Fiecare poziție nouă ajunge în tabelul `positions` din Supabase (unică pe vehicul + timestamp GPS): ~100 MB pe zi, păstrate 3 zile. Pe termen lung rămân trecerile prin stații (`stop_passages`, ~4 MB pe zi) – suficiente pentru rapoartele de punctualitate pe luni de zile.
 
 Interogare rapidă (Supabase → SQL Editor):
 

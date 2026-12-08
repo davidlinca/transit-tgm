@@ -50,6 +50,24 @@
   .btn { margin-top:12px; width:100%; border:0; border-radius:12px; padding:11px; font:600 14px Inter, sans-serif; background:var(--brand); color:#fff; cursor:pointer; }
   .btn.ghost { background:var(--brand-soft); color:var(--brand); }
   body.dark .btn.ghost { color:#5EEAD4; }
+  .seg { display:flex; gap:4px; margin-top:12px; padding:3px; border-radius:12px; background:rgba(100,116,139,.14); }
+  .seg button { flex:1; border:0; border-radius:9px; padding:7px 8px; background:transparent; color:var(--muted); font:inherit; font-weight:700; font-size:12.5px; cursor:pointer; text-align:left; line-height:1.25; }
+  .seg button small { display:block; font-weight:500; font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .seg button.on { background:var(--surface-solid, #fff); color:var(--text); box-shadow:0 1px 3px rgba(0,0,0,.12); }
+  body.dark .seg button.on { background:#243040; }
+  .timeline { margin-top:10px; max-height:min(48vh, 380px); overflow:auto; padding-right:4px; }
+  .tl { position:relative; display:flex; align-items:center; gap:10px; padding:6px 2px 6px 0; cursor:pointer; border-radius:8px; }
+  .tl:hover { background:rgba(100,116,139,.08); }
+  .tl .rail { position:relative; width:18px; align-self:stretch; flex:none; }
+  .tl .rail::before { content:''; position:absolute; left:7px; top:-6px; bottom:-6px; width:4px; background:var(--lc); }
+  .tl:first-child .rail::before { top:50%; } .tl:last-child .rail::before { bottom:50%; }
+  .tl .rail i { position:absolute; left:3px; top:50%; margin-top:-6px; width:12px; height:12px; border-radius:6px; background:var(--surface-solid, #fff); border:3px solid var(--lc); box-sizing:border-box; }
+  body.dark .tl .rail i { background:#151C24; }
+  .tl.end .rail i { width:16px; height:16px; left:1px; margin-top:-8px; border-radius:8px; }
+  .tl .nm { font-size:13.5px; font-weight:600; flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tl.end .nm { font-weight:800; }
+  .busChip { display:inline-flex; align-items:center; gap:3px; padding:2px 7px; border-radius:999px; font-size:11px; font-weight:700; color:#fff; background:var(--lc); cursor:pointer; white-space:nowrap; }
+  .lineMeta { color:var(--muted); font-size:12px; margin-top:8px; }
   .arrivals { margin-top:12px; display:flex; flex-direction:column; gap:2px; max-height:min(46vh, 360px); overflow:auto; }
   .arr { display:flex; align-items:center; gap:10px; padding:7px 4px; border-top:1px solid var(--border); }
   .arr:first-child { border-top:0; }
@@ -358,7 +376,8 @@ const routes = new Map();          // route_id → {short_name, color, text_colo
 const routeByShort = new Map();
 const tracks = new Map();          // vehicle_id → {v}  (ultima stare primită)
 const engine = new Motion.MotionEngine(); // mișcare pe traseu + predicție
-let platforms = [];                // stații pe sens de mers (partea corectă a drumului) – vezi import-osm-stops
+let platforms = [];
+let line = null;                    // linia selectată: { id, patterns, dir } – doar ea apare pe hartă, cu tur/retur                // stații pe sens de mers (partea corectă a drumului) – vezi import-osm-stops
 let reviewMode = false;
 const CONF = { ridicata: ['#16A34A', 'OSM sigur'], medie: ['#D97706', 'OSM – de verificat'], estimata: ['#2563EB', 'estimat: dreapta sensului de mers'], scazuta: ['#DC2626', 'punct GTFS original'] };
 let shapeCache = new Map();
@@ -390,7 +409,7 @@ document.getElementById('btnReview').onclick = (e) => {
   if (reviewMode && map.getZoom() < 15) map.easeTo({ zoom: 15, duration: 600 });
   renderCard();
 };
-document.getElementById('lineFilter').onchange = (e) => { lineFilter = e.target.value; select(null); updateRouteShapes(); };
+document.getElementById('lineFilter').onchange = (e) => selectLine(e.target.value);
 
 let handlersBound = false;
 const EMPTY = { type: 'FeatureCollection', features: [] };
@@ -402,9 +421,14 @@ function addLayers() {
   map.addSource('models', { type: 'geojson', data: EMPTY });
 
   map.addLayer({ id: 'shape-casing', type: 'line', source: 'shapes', layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': dark ? '#000' : '#fff', 'line-width': 9, 'line-opacity': .85 } });
+    paint: { 'line-color': dark ? '#000' : '#fff', 'line-width': ['case', ['get', 'active'], 9, 6], 'line-opacity': ['case', ['get', 'active'], .85, .35] } });
   map.addLayer({ id: 'shape-line', type: 'line', source: 'shapes', layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': ['get', 'color'], 'line-width': 5 } });
+    paint: { 'line-color': ['get', 'color'], 'line-width': ['case', ['get', 'active'], 5, 3], 'line-opacity': ['case', ['get', 'active'], 1, .35] } });
+  // săgeți pe traseu, în sensul de mers
+  if (!map.hasImage('route-arrow')) map.addImage('route-arrow', arrowIcon(), { pixelRatio: 2 });
+  map.addLayer({ id: 'shape-arrows', type: 'symbol', source: 'shapes', filter: ['get', 'active'],
+    layout: { 'symbol-placement': 'line', 'symbol-spacing': 90, 'icon-image': 'route-arrow', 'icon-size': .55,
+              'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-rotation-alignment': 'map' } });
 
   // Clădiri 3D pe stilurile care nu le au (Liberty le are deja)
   if (styleName !== 'liberty' && map.getSource('openmaptiles')) {
@@ -440,6 +464,7 @@ function addLayers() {
              'text-halo-color': ['step', ['zoom'], 'rgba(0,0,0,0)', MODEL_MIN_ZOOM, ['get', 'color']], 'text-halo-width': 3 } });
 
   updateRouteShapes();
+  applyLineFilter();
   if (handlersBound) return;
   handlersBound = true;
   for (const layer of ['veh-dot', 'veh-model', 'veh-label']) {
@@ -458,9 +483,14 @@ async function loadStatic() {
   const [r, s, sh] = await Promise.all([
     sb.from('routes_styled').select('route_id,short_name,long_name,display_color,display_text_color,sort_order').order('sort_order'),
     sb.rpc('list_platforms'),
-    sb.from('gtfs_shapes').select('shape_id,route_id,coords'),
+    sb.from('gtfs_shapes').select('shape_id,route_id,coords,display_coords'),
   ]);
-  for (const x of sh.data ?? []) { engine.addShape(x.shape_id, x.coords, x.route_id); shapeCache.set(JSON.stringify({ shape: x.shape_id }), [x]); }
+  // traseele netezite pentru afișare (fără zig-zag-urile spre punctele stațiilor) – vezi migrarea display_shapes
+  for (const x of sh.data ?? []) {
+    x.coords = x.display_coords ?? x.coords;
+    engine.addShape(x.shape_id, x.coords, x.route_id);
+    shapeCache.set(JSON.stringify({ shape: x.shape_id }), [x]);
+  }
   const sel = document.getElementById('lineFilter');
   for (const x of r.data ?? []) {
     const route = { id: x.route_id, short: x.short_name, long: x.long_name, color: x.display_color, text: x.display_text_color };
@@ -501,7 +531,7 @@ function subscribe() {
 
 function setLive(ok, msg) {
   document.getElementById('liveDot').style.background = ok ? '' : '#DC2626';
-  document.getElementById('liveText').textContent = msg ?? `${visibleTracks().length} autobuze live`;
+  document.getElementById('liveText').textContent = msg ?? (visibleTracks().length === 1 ? "1 autobuz live" : `${visibleTracks().length} autobuze live`);
 }
 
 // ---------- Animație ----------
@@ -577,7 +607,10 @@ function select(sel) {
 }
 function renderCard() {
   const card = document.getElementById('card');
-  if (!selected) { card.classList.remove('show'); return; }
+  if (!selected) {
+    if (line) { renderLinePanel(card); card.classList.add('show'); } else card.classList.remove('show');
+    return;
+  }
   if (selected.kind === 'vehicle') {
     const t = tracks.get(selected.id); if (!t) return select(null);
     const v = t.v, r = routeOf(v);
@@ -586,7 +619,10 @@ function renderCard() {
       <div class="grow"><div class="title">${v.headsign ? 'spre ' + esc(v.headsign) : esc(v.vehicle_id)}</div>
       <div class="sub">${esc(v.vehicle_id)} · ${v.speed != null ? Math.round(v.speed) + ' km/h · ' : ''}GPS acum ${age} s${delayText(v.delay_s)}</div></div>
       <button class="close" onclick="select(null)">✕</button></div>
-      <button class="btn ${follow ? '' : 'ghost'}" id="followBtn">${follow ? 'Nu mai urmări' : 'Urmărește autobuzul'}</button>`;
+      <div class="row" style="gap:8px;margin-top:0">
+        <button class="btn ${follow ? '' : 'ghost'}" id="followBtn" style="flex:1">${follow ? 'Nu mai urmări' : 'Urmărește autobuzul'}</button>
+        ${r && lineFilter !== r.id ? `<button class="btn ghost" style="flex:1" onclick="selectLine('${esc(r.id)}', ${v.direction_id ?? 0})">Vezi linia ${esc(r.short)}</button>` : ''}
+      </div>`;
     document.getElementById('followBtn').onclick = () => {
       follow = !follow;
       if (follow) map.easeTo({ zoom: Math.max(map.getZoom(), 16.5), pitch: mode3d ? 62 : map.getPitch(), duration: 800 });
@@ -608,7 +644,7 @@ function renderCard() {
   }
   card.classList.add('show');
 }
-setInterval(() => { if (selected?.kind === 'vehicle') renderCard(); }, 5000);
+setInterval(() => { if (selected?.kind === 'vehicle' || (!selected && line)) renderCard(); }, 5000);
 setInterval(() => { if (selected?.kind === 'stop') loadArrivals(selected.id); }, 15000);
 
 // ---------- Sosiri (calculate în Supabase: GPS + orar) ----------
@@ -647,10 +683,10 @@ async function loadArrivals(platformId) {
 async function getShapes(filter) {
   const key = JSON.stringify(filter);
   if (!shapeCache.has(key)) {
-    let q = sb.from('gtfs_shapes').select('shape_id,route_id,coords');
+    let q = sb.from('gtfs_shapes').select('shape_id,route_id,coords,display_coords');
     q = filter.shape ? q.eq('shape_id', filter.shape) : q.eq('route_id', filter.route);
     const { data } = await q;
-    shapeCache.set(key, data ?? []);
+    shapeCache.set(key, (data ?? []).map((x) => ({ ...x, coords: x.display_coords ?? x.coords })));
   }
   return shapeCache.get(key);
 }
@@ -662,12 +698,88 @@ async function updateRouteShapes() {
     const sid = v?.shape_id ?? v?.match_shape_id;
     if (sid) list = await getShapes({ shape: sid });
     if (!list.length && r) list = await getShapes({ route: r.id });
-  } else if (lineFilter) {
-    color = routes.get(lineFilter)?.color ?? color;
-    list = await getShapes({ route: lineFilter });
+  } else if (line) {
+    // tur + retur: sensul ales e evidențiat (cu săgeți), celălalt estompat
+    const r = routes.get(line.id);
+    map.getSource('shapes').setData({ type: 'FeatureCollection',
+      features: line.patterns.filter((p) => p.is_main).map((p) => ({ type: 'Feature', geometry: { type: 'LineString', coordinates: p.coords },
+        properties: { color: r?.color ?? color, active: p.direction_id === line.dir } })) });
+    return;
   }
   map.getSource('shapes').setData({ type: 'FeatureCollection',
-    features: list.map((s) => ({ type: 'Feature', geometry: { type: 'LineString', coordinates: s.coords }, properties: { color } })) });
+    features: list.map((s) => ({ type: 'Feature', geometry: { type: 'LineString', coordinates: s.coords }, properties: { color, active: true } })) });
+}
+
+// ---------- Linia selectată: doar ea pe hartă, tur / retur ----------
+function arrowIcon() {
+  const S = 40, c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d');
+  g.beginPath(); g.moveTo(10, 8); g.lineTo(30, 20); g.lineTo(10, 32); // vârful spre dreapta = direcția liniei
+  g.lineWidth = 7; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = '#fff'; g.stroke();
+  return g.getImageData(0, 0, S, S);
+}
+async function selectLine(routeId, dir) {
+  lineFilter = routeId || '';
+  document.getElementById('lineFilter').value = lineFilter;
+  if (!lineFilter) { line = null; applyLineFilter(); select(null); setLive(true); return; }
+  const { data, error } = await sb.rpc('route_patterns', { p_route_id: lineFilter });
+  if (error || !data?.length) { line = { id: lineFilter, patterns: [], dir: 0 }; }
+  else {
+    const dirs = [...new Set(data.filter((p) => p.is_main).map((p) => p.direction_id))];
+    line = { id: lineFilter, patterns: data, dir: dirs.includes(dir) ? dir : dirs[0] };
+  }
+  applyLineFilter();
+  select(null);
+  setLive(true);
+  // încadrăm toată linia
+  const pts = line.patterns.filter((p) => p.is_main).flatMap((p) => p.coords);
+  if (pts.length) {
+    const b = pts.reduce((bb, [x, y]) => [[Math.min(bb[0][0], x), Math.min(bb[0][1], y)], [Math.max(bb[1][0], x), Math.max(bb[1][1], y)]], [[180, 90], [-180, -90]]);
+    map.fitBounds(b, { padding: { top: 90, bottom: 60, left: window.innerWidth > 700 ? 420 : 40, right: 70 }, duration: 800, maxZoom: 15.5 });
+  }
+}
+function setLineDir(d) { if (!line) return; line.dir = d; applyLineFilter(); renderCard(); updateRouteShapes(); }
+function mainPattern() { return line?.patterns.find((p) => p.is_main && p.direction_id === line.dir) ?? null; }
+// pe hartă rămân doar stațiile sensului ales (cu variantele lui)
+function applyLineFilter() {
+  if (!map.getLayer('stops')) return;
+  let f = null;
+  if (line) {
+    const ids = line.patterns.filter((p) => p.direction_id === line.dir).flatMap((p) => (p.stops ?? []).map((s) => s.platform_id)).filter(Boolean);
+    f = ['in', ['get', 'id'], ['literal', [...new Set(ids)]]];
+  }
+  map.setFilter('stops', f);
+  map.setFilter('stop-names', f);
+}
+function renderLinePanel(card) {
+  const r = routes.get(line.id);
+  const mains = line.patterns.filter((p) => p.is_main);
+  const pat = mainPattern();
+  const lc = r?.color ?? '#0F766E';
+  // autobuzele de pe sensul ales, puse înaintea stației spre care merg
+  const buses = new Map();
+  let onDir = 0;
+  for (const t of visibleTracks()) {
+    const v = t.v;
+    if ((v.direction_id ?? null) !== line.dir || !v.next_stop_id) continue;
+    onDir++;
+    (buses.get(v.next_stop_id) ?? buses.set(v.next_stop_id, []).get(v.next_stop_id)).push(v);
+  }
+  const label = (p) => p.direction_id === 0 ? 'Tur' : 'Retur';
+  const stops = pat?.stops ?? [];
+  card.innerHTML = `<div class="row">${badge(r, r?.short ?? '?')}
+      <div class="grow"><div class="title">Linia ${esc(r?.short ?? '')}</div>
+      <div class="sub">${pat ? esc(pat.from_name) + ' → ' + esc(pat.to_name) : 'Traseu indisponibil'}</div></div>
+      <button class="close" onclick="selectLine('')">✕</button></div>
+    ${mains.length > 1 ? `<div class="seg">${mains.map((p) => `<button class="${p.direction_id === line.dir ? 'on' : ''}" onclick="setLineDir(${p.direction_id})">
+        ${label(p)}<small>spre ${esc(p.to_name)}</small></button>`).join('')}</div>` : ''}
+    <div class="timeline" style="--lc:${esc(lc)}">${stops.map((s, i) => `
+      <div class="tl${i === 0 || i === stops.length - 1 ? ' end' : ''}" onclick="${s.platform_id ? `select({ kind: 'stop', id: '${esc(s.platform_id)}' })` : ''}">
+        <div class="rail"><i></i></div><div class="nm">${esc(s.name)}</div>
+        ${(buses.get(s.stop_id) ?? []).map((v) => `<span class="busChip" title="${esc(v.vehicle_id)}"
+            onclick="event.stopPropagation(); select({ kind: 'vehicle', id: '${esc(v.vehicle_id)}' })">🚌${v.delay_s >= 120 ? ' +' + Math.round(v.delay_s / 60) : ''}</span>`).join('')}
+      </div>`).join('')}</div>
+    <div class="lineMeta">${stops.length} stații · ${pat ? (pat.length_m / 1000).toFixed(1).replace('.', ',') + ' km' : ''} · ${onDir} ${onDir === 1 ? 'autobuz' : 'autobuze'} pe acest sens acum</div>`;
 }
 
 // ---------- Pornire ----------

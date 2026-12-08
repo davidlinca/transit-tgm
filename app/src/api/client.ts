@@ -155,12 +155,14 @@ const supabaseApi = {
   },
 
   async shape(shapeId: string, signal?: AbortSignal): Promise<ShapeResponse> {
-    const rows = await sbGet<{ shape_id: string; coords: [number, number][] }[]>(
-      `gtfs_shapes?select=shape_id,coords&shape_id=eq.${encodeURIComponent(shapeId)}`,
+    // display_coords = traseul netezit pentru afișare (fără zig-zag-urile spre punctele stațiilor)
+    const rows = await sbGet<{ shape_id: string; coords: [number, number][]; display_coords: [number, number][] | null }[]>(
+      `gtfs_shapes?select=shape_id,coords,display_coords&shape_id=eq.${encodeURIComponent(shapeId)}`,
       signal,
     );
     if (!rows[0]) throw new ApiError('http_404', 404);
-    return { id: shapeId, coordinates: rows[0].coords.map(([lon, lat]) => ({ latitude: lat, longitude: lon })) };
+    const coords = rows[0].display_coords ?? rows[0].coords;
+    return { id: shapeId, coordinates: coords.map(([lon, lat]) => ({ latitude: lat, longitude: lon })) };
   },
 
   async health(signal?: AbortSignal): Promise<Health> {
