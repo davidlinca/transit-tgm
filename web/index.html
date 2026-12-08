@@ -504,13 +504,18 @@ async function loadStatic() {
 
 function routeOf(v) { return routes.get(v.route_id) ?? routeByShort.get(v.route_short_name) ?? null; }
 
-function ingest(v) {
-  if (Date.now() - Date.parse(v.gps_ts) > STALE_MS) { tracks.delete(v.vehicle_id); engine.remove(v.vehicle_id); return; }
-  const prev = tracks.get(v.vehicle_id)?.v;
-  // Realtime trimite rândul brut (fără culoare) – păstrăm câmpurile îmbogățite de la încărcarea inițială
-  tracks.set(v.vehicle_id, { v: { ...prev, ...v } });
+// Câmpurile pe care le decide serverul (cursa potrivită, traseul, sensul). Rândul brut din Realtime vine direct din
+// feed, unde cursa e adesea veche (altă cursă, uneori sensul opus) – de aici le luăm doar poziția.
+const FEED_ONLY = ['trip_id', 'shape_id', 'direction_id', 'headsign'];
+
+function ingest(row, raw = false) {
+  if (Date.now() - Date.parse(row.gps_ts) > STALE_MS) { tracks.delete(row.vehicle_id); engine.remove(row.vehicle_id); return; }
+  const prev = tracks.get(row.vehicle_id)?.v;
+  const fresh = raw ? Object.fromEntries(Object.entries(row).filter(([k]) => !FEED_ONLY.includes(k))) : row;
+  const v = { ...prev, ...fresh };
+  tracks.set(v.vehicle_id, { v });
   engine.update({ id: v.vehicle_id, lon: v.lon, lat: v.lat, gpsTime: Date.parse(v.gps_ts), speedKmh: v.speed, bearing: v.bearing,
-                  shapeId: [v.shape_id, v.match_shape_id].find((id) => id && engine.hasShape(id)) ?? null,
+                  shapeId: v.shape_id && engine.hasShape(v.shape_id) ? v.shape_id : null,
                   routeId: v.route_id ?? routeByShort.get(v.route_short_name)?.id ?? null });
 }
 
@@ -525,7 +530,7 @@ async function loadVehicles() {
 
 function subscribe() {
   sb.channel('vehicles')
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'vehicles_latest' }, (p) => { if (p.new?.vehicle_id) ingest(p.new); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'vehicles_latest' }, (p) => { if (p.new?.vehicle_id) ingest(p.new, true); })
     .subscribe((status) => { if (status === 'SUBSCRIBED') setLive(true); });
 }
 
@@ -557,11 +562,11 @@ function frame(ts) {
     const p = positions.get(t.v.vehicle_id); if (!p) continue;
     const lon = p.lon, lat = p.lat;
     const r = routeOf(t.v);
-    const color = r?.color ?? '#0F766E';
+    const color = r?.color ?? '#94A3B8';           // fără linie (garaj, tranzit): gri
     const isSel = selected?.kind === 'vehicle' && selected.id === t.v.vehicle_id;
-    const opacity = focusRoute && r?.id !== focusRoute ? .3 : 1;
+    const opacity = (focusRoute && r?.id !== focusRoute) || !r ? .45 : 1;
     pts.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] },
-      properties: { id: t.v.vehicle_id, label: t.v.route_short_name || '?', color, textColor: r?.text ?? '#fff', selected: isSel, opacity } });
+      properties: { id: t.v.vehicle_id, label: r ? r.short : '–', color, textColor: r?.text ?? '#fff', selected: isSel, opacity } });
     if (showModels) {
       const ring = busFootprint(lon, lat, p.bearing);
       for (const [b, h, c] of LEVELS)
@@ -598,7 +603,7 @@ function stopIconExpr() {
   return reviewMode ? ['concat', 'stop-', ['get', 'confidence']] : 'stop';
 }
 function badge(r, label, sm) {
-  return `<span class="badge${sm ? ' sm' : ''}" style="background:${esc(r?.color ?? '#0F766E')};color:${esc(r?.text ?? '#fff')}">${esc(label)}</span>`;
+  return `<span class="badge${sm ? ' sm' : ''}" style="background:${esc(r?.color ?? '#94A3B8')};color:${esc(r?.text ?? '#fff')}">${esc(label)}</span>`;
 }
 function select(sel) {
   selected = sel; follow = false;
@@ -615,9 +620,10 @@ function renderCard() {
     const t = tracks.get(selected.id); if (!t) return select(null);
     const v = t.v, r = routeOf(v);
     const age = Math.round((Date.now() - Date.parse(v.gps_ts)) / 1000);
-    card.innerHTML = `<div class="row">${badge(r, v.route_short_name || '?')}
-      <div class="grow"><div class="title">${v.headsign ? 'spre ' + esc(v.headsign) : esc(v.vehicle_id)}</div>
-      <div class="sub">${esc(v.vehicle_id)} · ${v.speed != null ? Math.round(v.speed) + ' km/h · ' : ''}GPS acum ${age} s${delayText(v.delay_s)}</div></div>
+    const status = !r ? ' · nu e în cursă' : v.at_terminus ? ' · la capăt de linie' : delayText(v.delay_s);
+    card.innerHTML = `<div class="row">${badge(r, r ? r.short : '–')}
+      <div class="grow"><div class="title">${!r ? 'Fără linie (garaj sau tranzit)' : v.headsign ? 'spre ' + esc(v.headsign) : esc(v.vehicle_id)}</div>
+      <div class="sub">${esc(v.vehicle_id)} · ${v.speed != null ? Math.round(v.speed) + ' km/h · ' : ''}GPS acum ${age} s${status}</div></div>
       <button class="close" onclick="select(null)">✕</button></div>
       <div class="row" style="gap:8px;margin-top:0">
         <button class="btn ${follow ? '' : 'ghost'}" id="followBtn" style="flex:1">${follow ? 'Nu mai urmări' : 'Urmărește autobuzul'}</button>

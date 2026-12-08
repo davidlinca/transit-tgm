@@ -4,7 +4,7 @@
  */
 import { useEffect, useState } from 'react';
 import { api } from '@/api/client';
-import type { ShapeResponse } from '@/api/types';
+import type { NearbyStop, RouteInfo, RoutePattern, ShapeResponse } from '@/api/types';
 import { usePolling } from './usePolling';
 
 // Des, ca mișcarea pe hartă să fie fluidă (colectorul din Supabase citește la 10 s)
@@ -46,4 +46,56 @@ export function useShape(shapeId: string | null | undefined) {
     return () => c.abort();
   }, [shapeId]);
   return shape;
+}
+
+/** Date care se schimbă cel mult o dată pe zi: încărcate o dată pe sesiune, cu reîncercare la eroare. */
+function useOnce<T>(load: (signal: AbortSignal) => Promise<T>, cache: { value?: T }) {
+  const [data, setData] = useState<T | undefined>(cache.value);
+  const [error, setError] = useState<Error>();
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (cache.value) return;
+    const c = new AbortController();
+    load(c.signal)
+      .then((v) => {
+        cache.value = v;
+        setData(v);
+        setError(undefined);
+      })
+      .catch((e: Error) => {
+        if (e.name !== 'AbortError') setError(e);
+      });
+    return () => c.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [attempt]);
+  return { data, error, retry: () => setAttempt((a) => a + 1) };
+}
+
+const allStopsCache: { value?: NearbyStop[] } = {};
+const routesCache: { value?: RouteInfo[] } = {};
+/** Toate stațiile (pe sens de mers), pentru căutare. */
+export const useAllStops = () => useOnce((s) => api.allStops(s), allStopsCache);
+/** Toate liniile, pentru căutare. */
+export const useRoutes = () => useOnce((s) => api.routes(s), routesCache);
+
+/** Linia selectată pe sensuri (tur / retur). */
+const patternCache = new Map<string, RoutePattern[]>();
+export function useRoutePatterns(routeId: string | null | undefined) {
+  const [data, setData] = useState<RoutePattern[] | undefined>(routeId ? patternCache.get(routeId) : undefined);
+  useEffect(() => {
+    if (!routeId) return setData(undefined);
+    const cached = patternCache.get(routeId);
+    if (cached) return setData(cached);
+    setData(undefined);
+    const c = new AbortController();
+    api
+      .routePatterns(routeId, c.signal)
+      .then((p) => {
+        patternCache.set(routeId, p);
+        setData(p);
+      })
+      .catch(() => setData([]));
+    return () => c.abort();
+  }, [routeId]);
+  return data;
 }

@@ -15,8 +15,8 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 import {
-  angleDiff, approachBearing, assign, mergePlatforms, buildShape, CURB_OFFSET_M, pointRightOf, candidateScore, confidenceOf, MAX_ALONG_DIFF_M, MAX_SIDE_M, meanBearing, meters, MIN_SIDE_M, nameScore,
-  projectSigned, SEARCH_RADIUS_M, type Candidate, type Pt, type Shape,
+  angleDiff, approachBearing, assign, mergePlatforms, buildShape, CURB_OFFSET_M, ROAD_CURB_OFFSET_M, pointRightOf, candidateScore, confidenceOf, MAX_ALONG_DIFF_M, MAX_SIDE_M, meanBearing, meters, MIN_SIDE_M, nameScore,
+  projectSigned, roadOffset, SEARCH_RADIUS_M, type Candidate, type Pt, type Shape,
 } from "./match.ts";
 
 // Oglinzi publice Overpass, încercate pe rând. Testat din Supabase (7 dec 2026): overpass-api.de răspunde
@@ -81,6 +81,17 @@ async function insertBatches(table: string, rows: unknown[], size = 500) {
   }
 }
 
+/** Platforma estimată: pe axa drumului (traseul potrivit pe OSM, dacă există), la bordura din dreapta. */
+function estimatePlatform(shape: Shape, road: Shape | undefined, stop: { lat: number; lon: number }, along: number) {
+  if (road) {
+    const total = shape.cum[shape.cum.length - 1], roadTotal = road.cum[road.cum.length - 1];
+    const guess = (along / Math.max(1, total)) * roadTotal;               // aceeași fracțiune din traseu
+    const pr = projectSigned(road, [stop.lon, stop.lat], guess - 250, guess + 250);
+    if (pr && Math.abs(pr.offset) < 40) return pointRightOf(road, pr.along, ROAD_CURB_OFFSET_M);
+  }
+  return pointRightOf(shape, along, CURB_OFFSET_M);
+}
+
 // deno-lint-ignore no-explicit-any
 async function selectAll(table: string, cols: string, ...orderBy: string[]): Promise<{ data: any[] }> {
   const out: unknown[] = [];
@@ -94,7 +105,15 @@ async function selectAll(table: string, cols: string, ...orderBy: string[]): Pro
   }
 }
 
-Deno.serve(async () => {
+// pg_cron (prin pg_net) primește răspuns imediat (202) și importul continuă în fundal: o cerere ținută deschisă
+// ~1–2 min blochează coada pg_net și, odată cu ea, colectarea pozițiilor. ?wait=1 = sincron, cu raportul (teste).
+Deno.serve((req) => {
+  if (new URL(req.url).searchParams.get("wait") === "1") return run();
+  EdgeRuntime.waitUntil(run().then(async (r) => console.log(await r.text())).catch((e) => console.error(e)));
+  return Response.json({ ok: true, started: true }, { status: 202 });
+});
+
+async function run(): Promise<Response> {
   const { data: claimed, error: claimErr } = await supabase.rpc("claim_osm_import");
   if (claimErr) return Response.json({ ok: false, error: claimErr.message }, { status: 500 });
   if (!claimed) return Response.json({ ok: true, skipped: "import OSM făcut recent (max 1 / 30 min)" });
@@ -103,11 +122,16 @@ Deno.serve(async () => {
     // PostgREST întoarce max 1000 de rânduri pe cerere → citim pe pagini
     const [stopsRes, shapesRes, ssRes] = await Promise.all([
       selectAll("gtfs_stops", "stop_id,name,lat,lon", "stop_id"),
-      selectAll("gtfs_shapes", "shape_id,route_id,coords", "shape_id"),
+      selectAll("gtfs_shapes", "shape_id,route_id,coords,display_coords,display_source", "shape_id"),
       selectAll("gtfs_shape_stops", "shape_id,stop_sequence,stop_id,along_m", "shape_id", "stop_sequence"),
     ]);
     const stops = new Map(stopsRes.data!.map((s) => [s.stop_id as string, s]));
     const shapes = new Map(shapesRes.data!.map((s) => [s.shape_id as string, buildShape(s.shape_id, s.coords as Pt[], s.route_id)]));
+    // Traseele potrivite pe străzile OSM (match-shapes): axa reală a drumului, pe care se desenează și harta.
+    // Pozițiile estimate se calculează față de ea – mai precis decât față de traseul operatorului (decalat pe alocuri).
+    const roadShapes = new Map(shapesRes.data!
+      .filter((s) => s.display_source === "osrm" || s.display_source === "osrm_partial")
+      .map((s) => [s.shape_id as string, buildShape(s.shape_id, s.display_coords as Pt[], s.route_id)]));
 
     // Zona de căutare: toate stațiile + 1 km
     const lats = stopsRes.data!.map((s) => s.lat as number), lons = stopsRes.data!.map((s) => s.lon as number);
@@ -127,6 +151,7 @@ Deno.serve(async () => {
     // 1) Candidații pentru fiecare oprire (stație × traseu): doar platforme din DREAPTA sensului de mers
     type Cand = Candidate & { shapeId: string; seq: number; osm: OsmStop };
     const cands: Cand[] = [];
+    let rejectedWrongSide = 0;
     const occurrences: { key: string; shapeId: string; seq: number; stopId: string; along: number; bearing: number }[] = [];
     for (const row of ssRes.data!) {
       const shape = shapes.get(row.shape_id), stop = stops.get(row.stop_id);
@@ -141,6 +166,9 @@ Deno.serve(async () => {
         if (!pr) continue;
         const alongDiff = Math.abs(pr.along - a);
         if (alongDiff > MAX_ALONG_DIFF_M || pr.offset < MIN_SIDE_M || pr.offset > MAX_SIDE_M) continue;
+        // Partea se verifică și față de axa reală a drumului: platforma de pe trotuarul opus e respinsă.
+        const ro = roadOffset(shape, roadShapes.get(row.shape_id), a, [o.lon, o.lat]);
+        if (ro !== null && ro < MIN_SIDE_M) { rejectedWrongSide++; continue; }
         const nameS = nameScore(stop.name, o.name);
         cands.push({ key, stopId: row.stop_id, ref: o.ref, hasName: !!o.name, nameS, alongDiff, offset: pr.offset,
           score: candidateScore(nameS, alongDiff, pr.offset), shapeId: row.shape_id, seq: row.stop_sequence, osm: o });
@@ -172,7 +200,7 @@ Deno.serve(async () => {
       } else {
         // Regula de rezervă: autobuzul oprește la bordura din DREAPTA sensului de mers (trafic pe dreapta).
         // Opririle aceleiași stații cu sens asemănător (< 60°) împart o platformă estimată.
-        const est = pointRightOf(shape, occ.along, CURB_OFFSET_M);
+        const est = estimatePlatform(shape, roadShapes.get(occ.shapeId), stop, occ.along);
         const clusters = estClusters.get(occ.stopId) ?? [];
         let ci = clusters.findIndex((b) => angleDiff(b, occ.bearing) < 60);
         if (ci < 0) { ci = clusters.length; clusters.push(occ.bearing); estClusters.set(occ.stopId, clusters); }
@@ -180,7 +208,7 @@ Deno.serve(async () => {
           pid = `${occ.stopId}:est${ci}`;
           p = plats.get(pid) ?? { platform_id: pid, stop_id: occ.stopId, lat: 0, lon: 0, source: "regula", osm_ref: null, osm_name: null,
             name_score: null, side_offset_m: CURB_OFFSET_M, confidence: "estimata", needs_review: true,
-            note: `fără platformă OSM pe partea asta – poziție estimată la ${CURB_OFFSET_M} m în dreapta sensului de mers`,
+            note: "fără platformă OSM pe partea asta – poziție estimată la bordura din dreapta sensului de mers (~8 m de axa străzii)",
             bearings: [], shape_ids: new Set(), route_ids: new Set(), pts: [] };
           p.pts!.push(est.pt);
         } else {
@@ -244,9 +272,11 @@ Deno.serve(async () => {
       matchedOccurrences: chosen.size,
       platforms: all.length,
       merged,
+      roadShapes: roadShapes.size,
+      rejectedWrongSide,
       byConfidence: { ridicata: all.filter((p) => p.confidence === "ridicata").length, medie: all.filter((p) => p.confidence === "medie").length, estimata: all.filter((p) => p.confidence === "estimata").length, scazuta: all.filter((p) => p.confidence === "scazuta").length },
     });
   } catch (e) {
     return Response.json({ ok: false, error: (e as Error).message }, { status: 502 });
   }
-});
+}

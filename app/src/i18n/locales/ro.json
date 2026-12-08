@@ -19,7 +19,9 @@
     "noArrivalsSoon": "Nicio sosire curând",
     "title": "Transit TGM",
     "view3d": "Vedere 3D",
-    "view2d": "Vedere 2D"
+    "view2d": "Vedere 2D",
+    "liveBuses_one": "{{count}} autobuz live",
+    "liveBuses_other": "{{count}} autobuze live"
   },
   "stops": {
     "title": "Stații în apropiere",
@@ -36,7 +38,7 @@
     "empty": "Nicio sosire în următoarele 90 de minute.",
     "now": "acum",
     "minutes": "{{count}} min",
-    "scheduled": "Orar {{time}}",
+    "scheduled": "la {{time}}",
     "updated": "Actualizat {{time}}",
     "routes": "Linii",
     "live": "Timp real",
@@ -70,5 +72,27 @@
     "errorNetwork": "Nu ne putem conecta la server. Verifică dacă backend-ul rulează și telefonul e în aceeași rețea Wi-Fi.",
     "errorGeneric": "A apărut o eroare.",
     "close": "Închide"
+  },
+  "search": {
+    "placeholder": "Caută o stație sau o linie",
+    "lines": "Linii",
+    "stops": "Stații",
+    "noResults": "Nimic găsit pentru „{{query}}”.",
+    "loading": "Se încarcă stațiile…"
+  },
+  "sheet": {
+    "nearby": "Stații în apropiere",
+    "allLines": "Toate liniile"
+  },
+  "line": {
+    "title": "Linia {{name}}",
+    "outbound": "Tur",
+    "inbound": "Retur",
+    "meta": "{{stops}} stații · {{km}} km",
+    "busesOnDir": "{{count}} autobuze pe acest sens acum",
+    "loading": "Se încarcă traseul…",
+    "unavailable": "Traseul nu e disponibil.",
+    "busesOnDir_one": "{{count}} autobuz pe acest sens acum",
+    "busesOnDir_other": "{{count}} autobuze pe acest sens acum"
   }
 }

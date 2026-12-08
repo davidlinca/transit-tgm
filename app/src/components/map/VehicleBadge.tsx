@@ -11,7 +11,7 @@ export const VEHICLE_BADGE_SIZE = 56;
 export function VehicleBadge({ vehicle, selected, dimmed }: { vehicle: Vehicle; selected: boolean; dimmed: boolean }) {
   const { colors } = useTheme();
   const bg = vehicle.routeColor ?? colors.routeFallback;
-  const label = vehicle.routeShortName ?? '?';
+  const label = vehicle.routeShortName ?? '–';
   const d = selected ? 38 : 30;
   return (
     <View style={[styles.box, { opacity: dimmed ? 0.35 : 1 }]}>

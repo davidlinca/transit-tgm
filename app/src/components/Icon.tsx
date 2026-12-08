@@ -25,6 +25,9 @@ const ICONS = {
   language: 'language',
   server: 'server-outline',
   info: 'information-circle-outline',
+  search: 'search',
+  back: 'chevron-back',
+  route: 'git-commit-outline',
 } as const satisfies Record<string, ComponentProps<typeof Ionicons>['name']>;
 
 export type IconName = keyof typeof ICONS;

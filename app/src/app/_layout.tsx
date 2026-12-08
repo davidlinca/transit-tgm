@@ -8,6 +8,7 @@ import {
   useFonts,
 } from '@expo-google-fonts/inter';
 import { Stack } from 'expo-router';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
@@ -26,7 +27,8 @@ export default function RootLayout() {
   if (!loaded && !error) return null;
 
   return (
-    <>
+    // necesar pentru panoul glisant de pe hartă (Gesture Handler)
+    <GestureHandlerRootView style={{ flex: 1 }}>
       <StatusBar style={dark ? 'light' : 'dark'} />
       <Stack
         screenOptions={{
@@ -40,6 +42,6 @@ export default function RootLayout() {
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="stop/[id]" options={{ title: '' }} />
       </Stack>
-    </>
+    </GestureHandlerRootView>
   );
 }

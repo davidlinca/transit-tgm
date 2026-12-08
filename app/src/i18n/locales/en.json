@@ -19,7 +19,9 @@
     "noArrivalsSoon": "No arrivals soon",
     "title": "Transit TGM",
     "view3d": "3D view",
-    "view2d": "2D view"
+    "view2d": "2D view",
+    "liveBuses_one": "{{count}} live bus",
+    "liveBuses_other": "{{count}} live buses"
   },
   "stops": {
     "title": "Nearby stops",
@@ -36,7 +38,7 @@
     "empty": "No arrivals in the next 90 minutes.",
     "now": "now",
     "minutes": "{{count}} min",
-    "scheduled": "Scheduled {{time}}",
+    "scheduled": "at {{time}}",
     "updated": "Updated {{time}}",
     "routes": "Lines",
     "live": "Real time",
@@ -70,5 +72,27 @@
     "errorNetwork": "Can't reach the server. Check that the backend is running and the phone is on the same Wi-Fi.",
     "errorGeneric": "Something went wrong.",
     "close": "Close"
+  },
+  "search": {
+    "placeholder": "Search a stop or a line",
+    "lines": "Lines",
+    "stops": "Stops",
+    "noResults": "Nothing found for “{{query}}”.",
+    "loading": "Loading stops…"
+  },
+  "sheet": {
+    "nearby": "Nearby stops",
+    "allLines": "All lines"
+  },
+  "line": {
+    "title": "Line {{name}}",
+    "outbound": "Outbound",
+    "inbound": "Return",
+    "meta": "{{stops}} stops · {{km}} km",
+    "busesOnDir": "{{count}} buses in this direction now",
+    "loading": "Loading route…",
+    "unavailable": "Route not available.",
+    "busesOnDir_one": "{{count}} bus in this direction now",
+    "busesOnDir_other": "{{count}} buses in this direction now"
   }
 }

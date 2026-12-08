@@ -64,7 +64,9 @@ Validare pe date reale (seara de 7 dec 2026, 84 de autobuze, replay pe 30 min): 
 | 6–10 min | 52 s | 2,3 min | 2,7 min |
 | 10–20 min | 69 s | 3,3 min | 2,7 min (90%: 14 min) |
 
-Limite: întârzierea se presupune constantă până la stație (pe distanțe lungi estimăm ~1 min prea devreme); seara puține autobuze → de revalidat într-o zi lucrătoare la orele de vârf.
+**La orele de vârf** (verificat pe trecerile reale din 8 dec, 07–10): autobuzele continuă să piardă timp pe traseu – între 7 și 9 întârzierea crește cu ~15–20 s la fiecare minut de mers din orar. Doar cu „întârzierea de acum”, sosirile la 10–20 min distanță ieșeau cu ~2 min prea devreme (eroare mediană 132 s). De aceea ETA-ul include și **corecția de vârf** (`delay_drift`): cât crește în medie întârzierea, pe tip de zi, oră și linie, calculat noaptea din trecerile prin stații din ultimele 21 de zile. Pe aceleași date: 132 s → 101 s (mediană), 399 s → 304 s (90%). Pe termen scurt (sub 5 min) eroarea rămâne ~20 s. Corecția se îmbunătățește singură pe măsură ce se adună zile de date.
+
+Date de trafic de la Google nu folosim: condițiile Google Maps Platform interzic, în varianta standard, folosirea conținutului Directions API pe o hartă non-Google (pentru conturile din SEE există termeni separați, de verificat), ar costa pentru sute de cereri pe oră, iar timpii pentru mașini nu includ opririle în stații. Propriile autobuze sunt „senzorii” de trafic pe exact străzile pe care circulă.
 
 ## Treceri prin stații și punctualitate
 
@@ -86,7 +88,18 @@ select * from punctuality_by_hour('2026-12-08', '2026-12-08', '19');     -- o si
 ## Traseele pe hartă
 
 - **Netezite pentru afișare** (`gtfs_shapes.display_coords`): traseele operatorului au punctele stațiilor inserate în linie, deci fac un zig-zag spre trotuar la fiecare stație (2 676 de cotituri de peste 60°). Le scoatem (plus punctele duplicate și vârfurile de câțiva metri) și rotunjim colțurile. Rezultat: 86 de cotituri de peste 60°, abatere mediană de 8 m față de original (exact zig-zag-urile eliminate). Pozițiile și ETA-urile se calculează în continuare pe geometria originală.
+- **Potrivite pe străzile din OpenStreetMap** (funcția `match-shapes`, OSRM map matching): traseele operatorului sunt decalate pe alocuri cu până la ~15 m față de axa străzii, iar harta e desenată din OSM. Fiecare traseu e potrivit pe rețeaua de străzi OSM pe bucăți de ~400 m; o bucată e acceptată doar dacă rămâne la max. 30–35 m de traseul original și are lungime asemănătoare, altfel rămâne varianta netezită. Rezultatul (`display_source` = `osrm` / `osrm_partial` / `netezit`) se reface noaptea, doar pentru traseele schimbate.
 - **Selecția unei linii** (meniul „Toate liniile” sau „Vezi linia” din cardul autobuzului): pe hartă rămân doar autobuzele, traseul și stațiile liniei. Cardul are **Tur / Retur**: sensul ales e evidențiat cu săgeți, celălalt estompat, iar lista stațiilor arată unde sunt acum autobuzele (🚌 înaintea stației spre care merg, cu întârzierea dacă e peste 2 min). Funcția din spate: `route_patterns(route_id)`.
+
+## Aplicația: panoul de jos și căutarea
+
+Pe ecranul hărții, un panou glisant ca în Google Maps (trei poziții: strâns, jumătate, deschis):
+- **Implicit:** stațiile din apropiere (pe sens de mers, cu liniile) și toate liniile.
+- **Căutare** după stație sau linie, fără diacritice („piata tr”, „19”, „dambul”) – logica în `app/src/utils/search.ts` (testată în `search.test.ts`).
+- **Linie:** Tur / Retur, stațiile în ordine și autobuzele în dreptul stației spre care merg; pe hartă rămân doar linia, autobuzele și stațiile ei.
+- **Stație:** sosirile live / orar; **autobuz:** întârzierea și „Linia X”.
+- Componente: `components/map/MapSheet.tsx` (panoul), `components/sheet/*` (căutare, rânduri, linia).
+- Previzualizare în browser (fără hartă, doar interfața): `npx expo start --web`.
 
 ## Pornire zilnică (telefon)
 

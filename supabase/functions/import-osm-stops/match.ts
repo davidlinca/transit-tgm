@@ -71,6 +71,8 @@ export function projectSigned(s: Shape, p: Pt, from: number, to: number) {
 }
 /** Distanța tipică dintre axa traseului și bordura stației (mediana potrivirilor OSM sigure: ~9 m). */
 export const CURB_OFFSET_M = 9;
+/** Față de axa drumului din OSM (traseul potrivit): platformele OSM sigure sunt la 8 m (mediana, 8 dec 2026). */
+export const ROAD_CURB_OFFSET_M = 8;
 
 /** Punctul aflat la `along` metri pe traseu, deplasat `right` metri spre dreapta sensului de mers. */
 export function pointRightOf(s: Shape, along: number, right: number): { pt: Pt; bearing: number } | null {
@@ -87,6 +89,18 @@ export function pointRightOf(s: Shape, along: number, right: number): { pt: Pt; 
   // normala spre dreapta (sistem est/nord): (dy, -dx)
   const rx = x + (dy / len) * right, ry = y + (-dx / len) * right;
   return { pt: [rx / s.kx, ry / s.ky], bearing: ((Math.atan2(dx, dy) * 180) / Math.PI + 360) % 360 };
+}
+
+/** Offsetul cu semn (+ dreapta) al unui punct față de axa reală a drumului (traseul potrivit pe OSM), în zona
+ *  opririi aflate la `along` m pe traseul operatorului. null dacă nu avem axa drumului sau punctul nu e lângă ea.
+ *  De ce: traseul operatorului e decalat pe alocuri cu 10–20 m. Pe un bulevard, o platformă de pe trotuarul opus
+ *  poate ieși „în dreapta" traseului operatorului, deși e în stânga drumului real (Record 2, Pomilor, 8 dec). */
+export function roadOffset(shape: Shape, road: Shape | undefined, along: number, p: Pt): number | null {
+  if (!road) return null;
+  const total = shape.cum[shape.cum.length - 1], roadTotal = road.cum[road.cum.length - 1];
+  const guess = (along / Math.max(1, total)) * roadTotal;
+  const pr = projectSigned(road, p, guess - 250, guess + 250);
+  return pr && Math.abs(pr.offset) < 40 ? pr.offset : null;
 }
 
 export const angleDiff = (a: number, b: number) => Math.abs(((a - b + 540) % 360) - 180);
@@ -107,7 +121,9 @@ export function approachBearing(s: Shape, along: number): number {
 // ---------- O singură platformă pe aceeași bordură ----------
 /** Două platforme ale aceleiași stații sunt aceeași bordură (se unesc) dacă sunt aproape și autobuzele vin din
  *  aceeași direcție. Platformele de pe partea opusă sunt la ~18 m, dar cu direcții opuse (~180°) → rămân separate. */
-export const MERGE_MAX_M = 30;
+// 80 m: aceeași stație poate avea două platforme OSM pe aceeași bordură (ex. Record 2: 50 m, linia 7 la una,
+// celelalte linii la cealaltă). Pentru călător e o singură stație → un singur marcaj.
+export const MERGE_MAX_M = 80;
 export const MERGE_MAX_ANGLE = 60;
 export const MERGE_NEAR_M = 12;          // foarte aproape: unim și la unghiuri mari (intersecții), dar nu sensuri opuse
 export const MERGE_NEAR_MAX_ANGLE = 135;

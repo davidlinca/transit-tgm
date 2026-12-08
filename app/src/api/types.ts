@@ -15,6 +15,10 @@ export interface Vehicle {
   speed: number | null;
   delayMin: number | null;
   timestamp: string;
+  /** Sensul cursei (0 = tur, 1 = retur), dacă e cunoscut. */
+  directionId?: number | null;
+  /** Următoarea stație (stop_id GTFS) spre care merge autobuzul. */
+  nextStopId?: string | null;
 }
 
 export interface VehiclesResponse {
@@ -98,4 +102,35 @@ export interface Health {
 export interface ShapeResponse {
   id: string;
   coordinates: { latitude: number; longitude: number }[];
+}
+
+/** O linie, pentru căutare și selecție. */
+export interface RouteInfo {
+  id: string;
+  shortName: string;
+  longName: string | null;
+  color: string | null;
+  textColor: string | null;
+}
+
+/** O stație dintr-un traseu (tur sau retur), în ordine. */
+export interface PatternStop {
+  seq: number;
+  stopId: string;
+  platformId: string | null;
+  name: string;
+}
+
+/** Traseul unei linii pe un sens: tur (directionId 0) sau retur (1). */
+export interface RoutePattern {
+  directionId: number;
+  shapeId: string;
+  isMain: boolean;
+  trips: number;
+  headsign: string | null;
+  fromName: string;
+  toName: string;
+  lengthM: number;
+  shape: ShapeResponse;
+  stops: PatternStop[];
 }

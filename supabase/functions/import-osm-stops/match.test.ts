@@ -1,4 +1,4 @@
-import { angleDiff, approachBearing, mergePlatforms, assign, buildShape, candidateScore, meters, nameScore, pointRightOf, projectSigned } from './match.ts';
+import { angleDiff, approachBearing, mergePlatforms, assign, buildShape, candidateScore, meters, nameScore, pointRightOf, projectSigned, roadOffset } from './match.ts';
 import assert from 'node:assert/strict';
 assert.ok(nameScore('Piața Trandafirilor', 'Piata Trandafirilor') === 1);
 assert.ok(nameScore('Str. Gheorghe Doja', 'Gheorghe Doja') >= 0.85);
@@ -51,3 +51,21 @@ console.log('toate testele de potrivire au trecut');
   if (!(ab < 5 || ab > 355)) throw new Error("approachBearing greșit: " + ab);
   console.log("mergePlatforms / approachBearing OK");
 }
+// partea față de axa REALĂ a drumului: traseul operatorului decalat 15 m spre nord față de stradă (axa reală la 46.54)
+{
+  const op = buildShape('op', [[24.55, 46.540135], [24.57, 46.540135]], 'r');   // operator: ~15 m la nord de stradă
+  const road = buildShape('road', [[24.55, 46.54], [24.57, 46.54]], 'r');      // axa reală, spre est
+  const across: [number, number] = [24.56, 46.54009];                           // trotuarul de NORD (stânga sensului spre est)
+  assert.ok(projectSigned(op, across, 0, 99999)!.offset > 1.5);                // față de operator pare „în dreapta”
+  const ro = roadOffset(op, road, 769, across)!;
+  assert.ok(ro < -8, String(ro));                                               // față de drumul real e în stânga → respinsă
+  assert.ok(roadOffset(op, road, 769, [24.56, 46.53991])! > 8);                // trotuarul de sud: dreapta, acceptată
+  assert.equal(roadOffset(op, undefined, 769, across), null);
+}
+// aceeași stație, același sens, două platforme la 50 m → un singur marcaj; sens opus → rămân separate
+{
+  const p = (id: string, lon: number, bearing: number, rank = 3, weight = 1) => ({ id, stopId: 'S', lat: 46.5218, lon, bearing, rank, weight });
+  const t = mergePlatforms([p('a', 24.5310, 235, 3, 1), p('b', 24.53165, 234, 3, 10), p('c', 24.53160, 54, 1, 11)]);
+  assert.equal(t.get('a'), 'b'); assert.equal(t.get('b'), 'b'); assert.equal(t.get('c'), 'c');
+}
+console.log('match.test: ok (road side + merge)');

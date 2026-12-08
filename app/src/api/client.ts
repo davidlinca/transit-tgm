@@ -1,4 +1,4 @@
-import type { Alert, Arrival, ArrivalsResponse, Health, NearbyStop, RouteRef, ShapeResponse, Vehicle, VehiclesResponse } from './types';
+import type { Alert, Arrival, ArrivalsResponse, Health, NearbyStop, RouteInfo, RoutePattern, RouteRef, ShapeResponse, Vehicle, VehiclesResponse } from './types';
 
 /**
  * De unde vin datele.
@@ -64,6 +64,7 @@ interface SbVehicle {
   vehicle_id: string; route_id: string | null; route_short_name: string | null; route_color: string | null; route_text_color: string | null;
   trip_id: string | null; shape_id: string | null; match_trip_id: string | null; match_shape_id: string | null; delay_s: number | null;
   headsign: string | null; lat: number; lon: number; bearing: number | null; speed: number | null; gps_ts: string; updated_at: string;
+  direction_id: number | null; next_stop_id: string | null;
 }
 interface SbPlatform {
   platform_id: string; stop_id: string; name: string; lat: number; lon: number; travel_bearing: number | null;
@@ -73,6 +74,16 @@ interface SbArrival {
   route_id: string; route_short_name: string | null; route_color: string | null; route_text_color: string | null; headsign: string | null;
   trip_id: string; vehicle_id: string | null; arrival_at: string; minutes: number; source: 'gps' | 'orar';
   delay_s: number | null; distance_m: number | null; scheduled_at: string;
+}
+
+/** Ora locală HH:MM (orarul e în ora României, indiferent de fusul telefonului). */
+const clock = (iso: string) =>
+  new Date(iso).toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Europe/Bucharest' });
+
+interface SbPattern {
+  direction_id: number; shape_id: string; is_main: boolean; trips: number; headsign: string | null;
+  from_name: string; to_name: string; length_m: number; coords: [number, number][];
+  stops: { seq: number; stop_id: string; platform_id: string | null; name: string }[] | null;
 }
 
 async function toStop(p: SbPlatform): Promise<NearbyStop> {
@@ -97,12 +108,14 @@ const supabaseApi = {
     const vehicles: Vehicle[] = rows.map((v) => ({
       id: v.vehicle_id,
       routeId: v.route_id,
-      routeShortName: v.route_short_name || null,
+      // fără route_id = autobuz în afara serviciului (feed-ul trimite „0” sau „NO_”) – fără etichetă de linie
+      routeShortName: v.route_id ? v.route_short_name || null : null,
       routeColor: v.route_color,
       routeTextColor: v.route_text_color,
-      tripId: v.trip_id ?? v.match_trip_id,
-      // traseul din feed; dacă lipsește, cel pe care l-am dedus noi în cloud
-      shapeId: v.shape_id ?? v.match_shape_id,
+      // cursa, traseul și sensul le decide serverul (vehicles_live): cursa potrivită pe poziția și direcția reală
+      // de mers; cele din feed doar dacă acea cursă e în desfășurare (feed-ul păstrează des cursa veche)
+      tripId: v.trip_id,
+      shapeId: v.shape_id,
       headsign: v.headsign,
       lat: v.lat,
       lon: v.lon,
@@ -110,6 +123,8 @@ const supabaseApi = {
       speed: v.speed,
       delayMin: v.delay_s == null ? null : Math.round(v.delay_s / 60),
       timestamp: v.gps_ts,
+      directionId: v.direction_id,
+      nextStopId: v.next_stop_id,
     }));
     const updatedAt = rows.reduce<string | null>((m, v) => (!m || v.updated_at > m ? v.updated_at : m), null);
     return { updatedAt, count: vehicles.length, vehicles };
@@ -141,7 +156,7 @@ const supabaseApi = {
       etaSec: Math.max(0, Math.round((Date.parse(a.arrival_at) - now) / 1000)),
       minutes: a.minutes,
       arrivalTime: a.arrival_at,
-      scheduledTime: a.scheduled_at,
+      scheduledTime: clock(a.scheduled_at),
       delayMin: a.delay_s == null ? null : Math.round(a.delay_s / 60),
       source: a.source,
       vehicleId: a.vehicle_id,
@@ -187,6 +202,37 @@ const supabaseApi = {
     };
   },
 
+  /** Toate stațiile (pe sens de mers) – pentru căutare. Se schimbă cel mult o dată pe zi. */
+  async allStops(signal?: AbortSignal): Promise<NearbyStop[]> {
+    const rows = await sbRpc<SbPlatform[]>('list_platforms', {}, signal);
+    return Promise.all(rows.map(toStop));
+  },
+
+  async routes(signal?: AbortSignal): Promise<RouteInfo[]> {
+    const rows = await sbGet<{ route_id: string; short_name: string; long_name: string | null; display_color: string; display_text_color: string }[]>(
+      'routes_styled?select=route_id,short_name,long_name,display_color,display_text_color&order=sort_order',
+      signal,
+    );
+    return rows.map((r) => ({ id: r.route_id, shortName: r.short_name, longName: r.long_name, color: r.display_color, textColor: r.display_text_color }));
+  },
+
+  /** Linia pe sensuri (tur / retur): traseul (netezit, pe stradă) și stațiile în ordine. */
+  async routePatterns(routeId: string, signal?: AbortSignal): Promise<RoutePattern[]> {
+    const rows = await sbRpc<SbPattern[]>('route_patterns', { p_route_id: routeId }, signal);
+    return rows.map((p) => ({
+      directionId: p.direction_id,
+      shapeId: p.shape_id,
+      isMain: p.is_main,
+      trips: p.trips,
+      headsign: p.headsign,
+      fromName: p.from_name,
+      toName: p.to_name,
+      lengthM: p.length_m,
+      shape: { id: p.shape_id, coordinates: p.coords.map(([lon, lat]) => ({ latitude: lat, longitude: lon })) },
+      stops: (p.stops ?? []).map((s) => ({ seq: s.seq, stopId: s.stop_id, platformId: s.platform_id, name: s.name })),
+    }));
+  },
+
   // Alertele de serviciu nu sunt (încă) în Supabase.
   alerts: async (_signal?: AbortSignal): Promise<Alert[]> => [],
 };
@@ -201,6 +247,10 @@ const backendApi: typeof supabaseApi = {
   arrivals: (stopId, s) => bGet<ArrivalsResponse>(`/stops/${encodeURIComponent(stopId)}/arrivals`, s),
   shape: (shapeId, s) => bGet<ShapeResponse>(`/shapes/${encodeURIComponent(shapeId)}`, s),
   alerts: (s) => bGet<Alert[]>('/alerts', s),
+  // Căutarea și liniile pe sensuri există doar în Supabase; backend-ul local nu le are.
+  allStops: () => Promise.reject(new ApiError('unsupported')),
+  routes: () => Promise.reject(new ApiError('unsupported')),
+  routePatterns: () => Promise.reject(new ApiError('unsupported')),
 };
 
 export const api = DATA_SOURCE === 'backend' ? backendApi : supabaseApi;

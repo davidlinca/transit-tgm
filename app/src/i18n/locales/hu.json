@@ -36,7 +36,7 @@
     "empty": "Nincs érkezés a következő 90 percben.",
     "now": "most",
     "minutes": "{{count}} perc",
-    "scheduled": "Menetrend {{time}}",
+    "scheduled": "{{time}}-kor",
     "updated": "Frissítve {{time}}",
     "routes": "Vonalak",
     "live": "Valós idő",
@@ -70,5 +70,25 @@
     "errorNetwork": "Nem érjük el a szervert. Ellenőrizd, hogy fut-e a backend, és a telefon ugyanazon a Wi-Fi-hálózaton van-e.",
     "errorGeneric": "Hiba történt.",
     "close": "Bezárás"
+  },
+  "search": {
+    "placeholder": "Megálló vagy járat keresése",
+    "lines": "Járatok",
+    "stops": "Megállók",
+    "noResults": "Nincs találat erre: „{{query}}”.",
+    "loading": "Megállók betöltése…"
+  },
+  "sheet": {
+    "nearby": "Közeli megállók",
+    "allLines": "Összes járat"
+  },
+  "line": {
+    "title": "{{name}}-es járat",
+    "outbound": "Oda",
+    "inbound": "Vissza",
+    "meta": "{{stops}} megálló · {{km}} km",
+    "busesOnDir": "{{count}} busz ebben az irányban most",
+    "loading": "Útvonal betöltése…",
+    "unavailable": "Az útvonal nem elérhető."
   }
 }

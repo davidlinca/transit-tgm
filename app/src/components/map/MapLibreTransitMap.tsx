@@ -49,7 +49,7 @@ export default function MapLibreTransitMap(props: TransitMapProps & { ref?: Ref<
         geometry: { type: 'Point', coordinates: [v.lon, v.lat] },
         properties: {
           id: v.id,
-          label: v.routeShortName ?? '?',
+          label: v.routeShortName ?? '–',
           color: v.routeColor ?? colors.routeFallback,
           textColor: v.routeTextColor ?? '#FFFFFF',
           selected: v.id === selectedVehicleId,
