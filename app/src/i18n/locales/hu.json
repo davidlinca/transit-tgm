@@ -40,13 +40,18 @@
     "updated": "Frissítve {{time}}",
     "routes": "Vonalak",
     "live": "Valós idő",
-    "minUnit": "perc"
+    "minUnit": "perc",
+    "showBus": "A busz megjelenítése a térképen"
   },
   "source": {
     "gps": "Élő",
     "orar": "Menetrend",
     "gpsHint": "A busz GPS-pozíciójából becsülve",
-    "orarHint": "Menetrend szerinti idő – a busz nem küld pozíciót"
+    "orarHint": "Menetrend szerinti idő – a busz nem küld pozíciót",
+    "estimat": "Fordulás után",
+    "neconfirmat": "Nem megerősített",
+    "estimatHint": "A járat busza az ellenkező irányban halad; az idő a végállomási fordulás utáni becslés",
+    "neconfirmatHint": "Menetrend szerint, de most nincs a vonalon busz"
   },
   "settings": {
     "language": "Nyelv",

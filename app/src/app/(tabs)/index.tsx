@@ -170,7 +170,17 @@ export default function MapScreen() {
         ) : arrivals.length === 0 ? (
           <Text style={[typography.body, styles.note, { color: colors.textMuted }]}>{t('stop.empty')}</Text>
         ) : (
-          arrivals.slice(0, 8).map((a) => <ArrivalRow key={`${a.tripId}-${a.source}`} arrival={a} />)
+          arrivals.slice(0, 8).map((a) => {
+            // sosire live: apăsarea duce la autobuz pe hartă
+            const bus = a.vehicleId ? list.find((v) => v.id === a.vehicleId) : undefined;
+            return (
+              <ArrivalRow
+                key={`${a.tripId}-${a.source}`}
+                arrival={a}
+                onPress={bus ? () => { setFocus({ kind: 'vehicle', id: bus.id }); mapRef.current?.flyTo(bus.lat, bus.lon, 16.5); } : undefined}
+              />
+            );
+          })
         )}
         <View style={{ padding: spacing.lg }}>
           <PrimaryButton label={t('map.allArrivals')} onPress={() => openStopScreen(selectedStop)} />

@@ -49,7 +49,8 @@ export interface NearbyStop {
   confidence?: string;
 }
 
-export type ArrivalSource = 'gps' | 'orar';
+/** gps = autobuz pe cursă · estimat = vine după întoarcerea la capăt · orar = cursa n-a plecat · neconfirmat = niciun autobuz o poate face acum */
+export type ArrivalSource = 'gps' | 'orar' | 'estimat' | 'neconfirmat';
 
 export interface Arrival {
   tripId: string;

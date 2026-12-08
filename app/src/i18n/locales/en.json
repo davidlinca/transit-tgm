@@ -42,13 +42,18 @@
     "updated": "Updated {{time}}",
     "routes": "Lines",
     "live": "Real time",
-    "minUnit": "min"
+    "minUnit": "min",
+    "showBus": "Show the bus on the map"
   },
   "source": {
     "gps": "Live",
     "orar": "Scheduled",
     "gpsHint": "Estimated from the bus's GPS position",
-    "orarHint": "Timetable time – the bus isn't sending its position"
+    "orarHint": "Timetable time – the bus isn't sending its position",
+    "estimat": "After turnaround",
+    "neconfirmat": "Unconfirmed",
+    "estimatHint": "The line's bus is on the opposite direction; time estimated after it turns around at the terminus",
+    "neconfirmatHint": "In the timetable, but no bus of this line is on the route right now"
   },
   "settings": {
     "language": "Language",

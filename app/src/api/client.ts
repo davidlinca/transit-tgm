@@ -1,4 +1,4 @@
-import type { Alert, Arrival, ArrivalsResponse, Health, NearbyStop, RouteInfo, RoutePattern, RouteRef, ShapeResponse, Vehicle, VehiclesResponse } from './types';
+import type { Alert, Arrival, ArrivalSource, ArrivalsResponse, Health, NearbyStop, RouteInfo, RoutePattern, RouteRef, ShapeResponse, Vehicle, VehiclesResponse } from './types';
 
 /**
  * De unde vin datele.
@@ -72,7 +72,7 @@ interface SbPlatform {
 }
 interface SbArrival {
   route_id: string; route_short_name: string | null; route_color: string | null; route_text_color: string | null; headsign: string | null;
-  trip_id: string; vehicle_id: string | null; arrival_at: string; minutes: number; source: 'gps' | 'orar';
+  trip_id: string; vehicle_id: string | null; arrival_at: string; minutes: number; source: ArrivalSource;
   delay_s: number | null; distance_m: number | null; scheduled_at: string;
 }
 

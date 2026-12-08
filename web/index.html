@@ -71,6 +71,10 @@
   .arrivals { margin-top:12px; display:flex; flex-direction:column; gap:2px; max-height:min(46vh, 360px); overflow:auto; }
   .arr { display:flex; align-items:center; gap:10px; padding:7px 4px; border-top:1px solid var(--border); }
   .arr:first-child { border-top:0; }
+  .arr.tap { cursor:pointer; border-radius:10px; }
+  .arr.tap:hover { background:rgba(127,127,127,.12); }
+  .arr.dim { opacity:.55; }
+  .arr .go { color:var(--muted); font-size:20px; margin-left:-4px; }
   .arr .hs { font-weight:600; font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .arr .meta { color:var(--muted); font-size:11.5px; font-weight:500; display:flex; align-items:center; gap:5px; }
   .eta { text-align:right; min-width:58px; }
@@ -616,6 +620,15 @@ function stopIconExpr() {
 function badge(r, label, sm) {
   return `<span class="badge${sm ? ' sm' : ''}" style="background:${esc(r?.color ?? '#94A3B8')};color:${esc(r?.text ?? '#fff')}">${esc(label)}</span>`;
 }
+// Din lista de sosiri: zbor la autobuz, apoi hartă care îl urmărește
+function goToVehicle(id) {
+  const st = engine.states.get(id), v = tracks.get(id)?.v;
+  const center = st?.shownPos ?? (v ? [v.lon, v.lat] : null);
+  if (!center) return;
+  select({ kind: 'vehicle', id });
+  map.flyTo({ center, zoom: Math.max(map.getZoom(), 16.5), pitch: mode3d ? 62 : map.getPitch(), duration: 1100, essential: true });
+  map.once('moveend', () => { if (selected?.kind === 'vehicle' && selected.id === id) { follow = true; renderCard(); } });
+}
 function select(sel) {
   selected = sel; follow = false;
   renderCard();
@@ -681,12 +694,18 @@ function arrivalsHtml(list) {
     const r = routes.get(a.route_id) ?? { color: a.route_color, text: a.route_text_color };
     const live = a.source === 'gps';
     const when = a.minutes <= 0 ? '<b class="now">acum</b>' : `<b>${a.minutes}</b> min`;
+    // gps = autobuzul e pe cursă · estimat = autobuzul e pe sensul opus, vine după întoarcerea la capăt
+    // orar = cursa n-a plecat încă · neconfirmat = trebuia să fi plecat, dar niciun autobuz al liniei nu o poate face acum
     const meta = live
       ? `<span class="src gps"><i></i>live</span>${a.delay_s >= 120 ? ` · <span class="late">+${Math.round(a.delay_s / 60)} min</span>` : ''}${a.distance_m != null ? ` · ${a.distance_m >= 1000 ? (a.distance_m / 1000).toFixed(1) + ' km' : a.distance_m + ' m'}` : ''}`
+      : a.source === 'estimat' ? `<span class="src">după întoarcerea la capăt · orar ${hhmm(a.scheduled_at)}</span>`
+      : a.source === 'neconfirmat' ? `<span class="src">orar ${hhmm(a.scheduled_at)} · niciun autobuz pe traseu</span>`
       : `<span class="src">orar ${hhmm(a.scheduled_at)}</span>`;
-    return `<div class="arr">${badge(r, a.route_short_name ?? '?', false)}
+    const tap = live && a.vehicle_id && tracks.has(a.vehicle_id);
+    const cls = `arr${tap ? ' tap' : ''}${a.source === 'neconfirmat' ? ' dim' : ''}`;
+    return `<div class="${cls}"${tap ? ` onclick="goToVehicle('${esc(a.vehicle_id)}')" title="Arată autobuzul pe hartă"` : ''}>${badge(r, a.route_short_name ?? '?', false)}
       <div class="grow"><div class="hs">${esc(a.headsign ?? '')}</div><div class="meta">${meta}</div></div>
-      <div class="eta">${when}</div></div>`;
+      <div class="eta">${when}</div>${tap ? '<span class="go">›</span>' : ''}</div>`;
   }).join('');
 }
 async function loadArrivals(platformId) {

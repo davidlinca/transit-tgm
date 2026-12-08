@@ -42,13 +42,18 @@
     "updated": "Actualizat {{time}}",
     "routes": "Linii",
     "live": "Timp real",
-    "minUnit": "min"
+    "minUnit": "min",
+    "showBus": "Arată autobuzul pe hartă"
   },
   "source": {
     "gps": "Live",
     "orar": "Orar",
     "gpsHint": "Estimat din poziția GPS a autobuzului",
-    "orarHint": "Ora din orar – autobuzul nu transmite poziția"
+    "orarHint": "Ora din orar – autobuzul nu transmite poziția",
+    "estimat": "După întoarcere",
+    "neconfirmat": "Neconfirmat",
+    "estimatHint": "Autobuzul liniei e pe sensul opus; ora e estimată după întoarcerea la capăt",
+    "neconfirmatHint": "În orar, dar niciun autobuz al liniei nu e pe traseu acum"
   },
   "settings": {
     "language": "Limbă",

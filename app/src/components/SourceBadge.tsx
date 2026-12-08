@@ -5,14 +5,14 @@ import { useTheme } from '@/theme';
 import { Icon } from './Icon';
 import { LiveDot } from './LiveDot';
 
-/** Marchează vizibil de unde vine un timp de sosire: GPS (live) sau orar. Regulă din brief: „ETA transparent”. */
+/** Marchează vizibil de unde vine un timp de sosire: GPS (live), estimat după întoarcere, orar sau neconfirmat. Regulă din brief: „ETA transparent”. */
 export function SourceBadge({ source }: { source: ArrivalSource }) {
   const { t } = useTranslation();
   const { colors, radius, typography } = useTheme();
   const live = source === 'gps';
   return (
     <View
-      accessibilityLabel={t(live ? 'source.gpsHint' : 'source.orarHint')}
+      accessibilityLabel={t(`source.${source}Hint`)}
       style={[styles.wrap, { backgroundColor: live ? colors.liveSurface : colors.scheduleSurface, borderRadius: radius.pill }]}>
       {live ? <LiveDot color={colors.live} size={6} /> : <Icon name="time" size={11} color={colors.schedule} />}
       <Text style={[typography.caption, { color: live ? colors.live : colors.schedule }]}>{t(`source.${source}`)}</Text>

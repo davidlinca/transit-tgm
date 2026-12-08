@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { Arrival } from '@/api/types';
 import { useTheme } from '@/theme';
 import { formatDelay } from '@/utils/format';
@@ -7,14 +7,20 @@ import { EtaText } from './EtaText';
 import { RouteBadge } from './RouteBadge';
 import { SourceBadge } from './SourceBadge';
 
-/** Un rând din lista de sosiri a unei stații. */
-export function ArrivalRow({ arrival }: { arrival: Arrival }) {
+/** Un rând din lista de sosiri a unei stații. Cu `onPress` (sosire live), rândul duce la autobuz pe hartă. */
+export function ArrivalRow({ arrival, onPress }: { arrival: Arrival; onPress?: () => void }) {
   const { t } = useTranslation();
   const { colors, spacing, typography } = useTheme();
   const live = arrival.source === 'gps';
   const late = live && (arrival.delayMin ?? 0) >= 2;
   return (
-    <View style={[styles.row, { paddingVertical: spacing.md, paddingHorizontal: spacing.lg, gap: spacing.md }]}>
+    <Pressable
+      onPress={onPress}
+      disabled={!onPress}
+      accessibilityRole={onPress ? 'button' : undefined}
+      accessibilityHint={onPress ? t('stop.showBus') : undefined}
+      style={({ pressed }) => [styles.row, { paddingVertical: spacing.md, paddingHorizontal: spacing.lg, gap: spacing.md,
+        opacity: arrival.source === 'neconfirmat' ? 0.55 : pressed ? 0.7 : 1 }]}>
       <RouteBadge shortName={arrival.routeShortName} color={arrival.routeColor} textColor={arrival.routeTextColor} size="lg" />
       <View style={styles.middle}>
         <Text style={[typography.bodyStrong, { color: colors.text }]} numberOfLines={1}>
@@ -28,7 +34,7 @@ export function ArrivalRow({ arrival }: { arrival: Arrival }) {
         </View>
       </View>
       <EtaText etaSec={arrival.etaSec} source={arrival.source} />
-    </View>
+    </Pressable>
   );
 }
 
