@@ -236,6 +236,23 @@ private struct VehicleCard: View {
 /// Autobuzul văzut de sus (botul în sus = nord), desenat o dată pe culoare.
 enum BusSprite {
     static func name(_ hex: String) -> String { "bus-" + hex.replacingOccurrences(of: "#", with: "").uppercased() }
+    static func badgeName(_ label: String, _ hex: String) -> String { "badge-\(label)-" + hex.replacingOccurrences(of: "#", with: "") }
+
+    /// Insigna cu numărul liniei (culoarea liniei, contur alb), ca pe web și în listele aplicației.
+    static func badge(_ label: String, color: UIColor, text: UIColor) -> UIImage {
+        let font = UIFont.systemFont(ofSize: 12, weight: .heavy)
+        let w = max(22, (label as NSString).size(withAttributes: [.font: font]).width + 10)
+        let size = CGSize(width: w + 3, height: 19)
+        return UIGraphicsImageRenderer(size: size).image { _ in
+            let r = CGRect(x: 1.5, y: 1.5, width: w, height: 16)
+            let p = UIBezierPath(roundedRect: r, cornerRadius: 5)
+            color.setFill(); p.fill()
+            UIColor.white.setStroke(); p.lineWidth = 1.5; p.stroke()
+            let s = (label as NSString).size(withAttributes: [.font: font])
+            (label as NSString).draw(at: CGPoint(x: r.midX - s.width / 2, y: r.midY - s.height / 2),
+                                     withAttributes: [.font: font, .foregroundColor: text])
+        }
+    }
     static func image(color: UIColor) -> UIImage {
         UIGraphicsImageRenderer(size: CGSize(width: 24, height: 44)).image { ctx in
             let cg = ctx.cgContext
@@ -429,19 +446,19 @@ struct TransitMapView: UIViewRepresentable {
             icon.iconAllowsOverlap = NSExpression(forConstantValue: true)
             icon.iconIgnoresPlacement = NSExpression(forConstantValue: true)
             style.addLayer(icon)
-            let label = MLNSymbolStyleLayer(identifier: "bus-label", source: src)
-            label.text = NSExpression(forKeyPath: "label")
-            label.textFontNames = NSExpression(forConstantValue: ["Noto Sans Bold"])
-            label.textFontSize = zoom([11: 9, 14: 11, 17: 13])
-            label.textColor = NSExpression(format: "CAST(textColor, 'UIColor')")
-            label.textHaloColor = NSExpression(format: "CAST(color, 'UIColor')")
-            label.textHaloWidth = NSExpression(forConstantValue: 2.5)
-            label.textOffset = NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: 0, dy: -2.2)))
-            label.textOpacity = NSExpression(forKeyPath: "opacity")
-            label.textAllowsOverlap = NSExpression(forConstantValue: true)
-            label.textIgnoresPlacement = NSExpression(forConstantValue: true)
-            label.minimumZoomLevel = 12.5        // de departe doar autobuzele, fără zeci de etichete
-            style.addLayer(label)
+            // Numărul liniei: insignă desenată o dată ca imagine (nu text) – textul se re-așează la fiecare
+            // mutare și costă mult procesor; o imagine doar se mută.
+            let badge = MLNSymbolStyleLayer(identifier: "bus-badge", source: src)
+            badge.iconImageName = NSExpression(forKeyPath: "badge")
+            badge.iconAnchor = NSExpression(forConstantValue: "bottom")
+            badge.iconOffset = NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: 0, dy: -14)))
+            badge.iconScale = zoom([13: 0.8, 16: 1.0, 18: 1.15])
+            badge.iconOpacity = NSExpression(forKeyPath: "opacity")
+            badge.iconRotationAlignment = NSExpression(forConstantValue: "viewport")
+            badge.iconAllowsOverlap = NSExpression(forConstantValue: true)
+            badge.iconIgnoresPlacement = NSExpression(forConstantValue: true)
+            badge.minimumZoomLevel = 13          // de departe doar autobuzele, fără zeci de insigne
+            style.addLayer(badge)
 
             // după schimbarea stilului: refacem datele straturilor
             stopsKey = ""; setStops(stops)
@@ -571,23 +588,25 @@ struct TransitMapView: UIViewRepresentable {
             if camera == .myLocation { camera = .user }
         }
 
-        /// 30 fps normal; 15 fps în Low Power Mode, când telefonul e cald sau harta e departe (zoom < 14: acolo un
-        /// autobuz se mută sub un pixel pe cadru).
+        /// De câte ori pe secundă mutăm autobuzele (mișcarea camerei o desenează harta singură, la 30 fps):
+        /// un autobuz merge ~5 m/s; mutat de 10 ori pe secundă face pași sub 1 punct de ecran până la zoom ~17,
+        /// deci arată la fel de lin ca la 30. Zoom < 14 → 5/s; 14–16,5 → 10/s; peste → 20/s.
+        /// Low Power Mode sau telefon cald → jumătate. (8 dec, după măsurarea de 27% CPU.)
         @objc private func updateFrameRate() {
             DispatchQueue.main.async { [weak self] in
                 guard let self, let link = self.link else { return }
                 let pi = ProcessInfo.processInfo
                 let saving = pi.isLowPowerModeEnabled || pi.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
-                let far = (self.map?.zoomLevel ?? 14) < 14
-                let fps: Float = saving || far ? 15 : 30
-                link.preferredFrameRateRange = CAFrameRateRange(minimum: fps / 2, maximum: fps, preferred: fps)
+                let z = self.map?.zoomLevel ?? 14
+                var fps: Float = z < 14 ? 5 : z < 16.5 ? 10 : 20
+                if saving { fps /= 2 }
+                link.preferredFrameRateRange = CAFrameRateRange(minimum: max(2, fps / 2), maximum: fps, preferred: fps)
             }
         }
 
         private func tick() {
             guard active, UIApplication.shared.applicationState == .active else { return }
             live.motion.tick()
-            redrawUntil = CACurrentMediaTime() + 1.1
             if case .follow(let id) = camera, let map, let p = live.motion.pose(id, now: Date().timeIntervalSince1970 + 1) {
                 // camera merge odată cu autobuzul, liniar, 1 s (harta se mișcă în jurul markerului, ca la Uber)
                 let cam = map.camera
@@ -630,11 +649,17 @@ struct TransitMapView: UIViewRepresentable {
                     style.setImage(BusSprite.image(color: UIColor(Color(hex: hex) ?? .gray)), forName: name)
                     images.insert(name)
                 }
+                let badgeName = BusSprite.badgeName(v.label, hex)
+                if !images.contains(badgeName) {
+                    style.setImage(BusSprite.badge(v.label, color: UIColor(Color(hex: hex) ?? .gray),
+                                                   text: UIColor(Color(hex: v.route_text_color) ?? .white)), forName: badgeName)
+                    images.insert(badgeName)
+                }
                 let f = MLNPointFeature()
                 f.coordinate = c
                 let opacity: Double = v.route_id == nil ? 0.5 : live.gpsAge(id) > 60 ? 0.65 : 1.0
-                f.attributes = ["id": id, "icon": name, "bearing": br, "label": v.label, "sel": id == sel,
-                                "color": hex, "textColor": v.route_text_color ?? "#FFFFFF", "opacity": opacity]
+                f.attributes = ["id": id, "icon": name, "badge": badgeName, "bearing": br, "sel": id == sel,
+                                "color": hex, "opacity": opacity]
                 features.append(f)
             }
             if features.count != lastCount { changed = true }
@@ -697,7 +722,7 @@ struct TransitMapView: UIViewRepresentable {
             guard let map else { return }
             let p = g.location(in: map)
             let rect = CGRect(x: p.x - 22, y: p.y - 22, width: 44, height: 44)   // țintă 44 pt (Apple HIG)
-            if let hit = map.visibleFeatures(in: rect, styleLayerIdentifiers: ["bus-icon", "bus-label", "bus-sel"]).first,
+            if let hit = map.visibleFeatures(in: rect, styleLayerIdentifiers: ["bus-icon", "bus-badge", "bus-sel"]).first,
                let id = hit.attribute(forKey: "id") as? String {
                 app.selectedStop = nil
                 app.selectedVehicleID = id
