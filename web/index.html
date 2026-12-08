@@ -150,20 +150,26 @@ var Motion = (() => {
   };
   var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
   var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
+
+  // app/src/utils/motion.ts
   var motion_exports = {};
   __export(motion_exports, {
     MotionEngine: () => MotionEngine,
     PLAYBACK_DELAY_S: () => PLAYBACK_DELAY_S,
     buildShape: () => buildShape
   });
-  const PLAYBACK_DELAY_S = 18;
-  const MAX_EXTRAPOLATE_S = 8;
-  const MAX_SPEED = 20;
-  const MAX_OFF_ROUTE_M = 45;
-  const MAX_HEADING_DIFF = 75;
-  const SNAP_BACK_M = 120;
-  const EXPECTED_INTERVAL_S = 14;
-  const angleDiff = (a, b) => Math.abs(((a - b) % 360 + 540) % 360 - 180);
+  var PLAYBACK_DELAY_S = 18;
+  var MAX_EXTRAPOLATE_S = 60;
+  var EXTRAPOLATE_TAU_S = 15;
+  var FOLLOW_RATE = 6;
+  var CATCHUP_MAX_MPS = 35;
+  var TELEPORT_M = 1200;
+  var MAX_SPEED = 20;
+  var MAX_OFF_ROUTE_M = 45;
+  var MAX_HEADING_DIFF = 75;
+  var SNAP_BACK_M = 120;
+  var EXPECTED_INTERVAL_S = 14;
+  var angleDiff = (a, b) => Math.abs(((a - b) % 360 + 540) % 360 - 180);
   function buildShape(coords, routeId = null) {
     const lat0 = coords[Math.floor(coords.length / 2)]?.[1] ?? 46.54;
     const ky = 111320;
@@ -202,8 +208,8 @@ var Motion = (() => {
     const bearing = Math.atan2((x2 - x1) * s.kx, (y2 - y1) * s.ky) * 180 / Math.PI;
     return { pos: [x1 + t * (x2 - x1), y1 + t * (y2 - y1)], bearing: (bearing + 360) % 360 };
   }
-  const metersBetween = (a, b) => Math.hypot((b[0] - a[0]) * 111320 * Math.cos(a[1] * Math.PI / 180), (b[1] - a[1]) * 111320);
-  class MotionEngine {
+  var metersBetween = (a, b) => Math.hypot((b[0] - a[0]) * 111320 * Math.cos(a[1] * Math.PI / 180), (b[1] - a[1]) * 111320);
+  var MotionEngine = class {
     constructor() {
       __publicField(this, "states", /* @__PURE__ */ new Map());
       __publicField(this, "shapes", /* @__PURE__ */ new Map());
@@ -323,7 +329,8 @@ var Motion = (() => {
           if (!h.length || tDisp <= h[0].t) target = h[0]?.along ?? s.along;
           else if (tDisp >= h[h.length - 1].t) {
             const extra = Math.min(MAX_EXTRAPOLATE_S, (tDisp - h[h.length - 1].t) / 1e3);
-            target = Math.min(end, h[h.length - 1].along + s.speed * extra);
+            const dist = s.speed > 1 ? s.speed * EXTRAPOLATE_TAU_S * (1 - Math.exp(-extra / EXTRAPOLATE_TAU_S)) : 0;
+            target = Math.min(end, h[h.length - 1].along + dist);
           } else {
             let k = 0;
             while (k < h.length - 2 && h[k + 1].t <= tDisp) k++;
@@ -331,8 +338,10 @@ var Motion = (() => {
             target = h[k].along + f * (h[k + 1].along - h[k].along);
           }
           const gap = target - s.shownAlong;
-          if (gap < -SNAP_BACK_M || gap > 400) s.shownAlong = target;
-          else if (gap > 0) s.shownAlong += Math.min(gap, gap * Math.min(1, dt * 6));
+          if (gap < -SNAP_BACK_M || gap > TELEPORT_M) s.shownAlong = target;
+          else if (gap > 0) {
+            s.shownAlong += Math.min(gap, gap * Math.min(1, dt * FOLLOW_RATE), CATCHUP_MAX_MPS * dt);
+          }
           const pt = pointAt(shape, s.shownAlong);
           s.shownPos = pt.pos;
           bearing = pt.bearing;
@@ -350,7 +359,7 @@ var Motion = (() => {
       }
       return out;
     }
-  }
+  };
   return __toCommonJS(motion_exports);
 })();
 </script>
@@ -564,7 +573,9 @@ function frame(ts) {
     const r = routeOf(t.v);
     const color = r?.color ?? '#94A3B8';           // fără linie (garaj, tranzit): gri
     const isSel = selected?.kind === 'vehicle' && selected.id === t.v.vehicle_id;
-    const opacity = (focusRoute && r?.id !== focusRoute) || !r ? .45 : 1;
+    // GPS tăcut de peste 1 min: autobuzul continuă estimat, dar mai șters – semn că poziția nu e proaspătă
+    const stale = Date.now() - Date.parse(t.v.gps_ts) > 60_000;
+    const opacity = ((focusRoute && r?.id !== focusRoute) || !r ? .45 : 1) * (stale ? .6 : 1);
     pts.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] },
       properties: { id: t.v.vehicle_id, label: r ? r.short : '–', color, textColor: r?.text ?? '#fff', selected: isSel, opacity } });
     if (showModels) {

@@ -45,10 +45,17 @@ interface State {
  * Redare cu întârziere fixă: afișăm unde era autobuzul acum PLAYBACK_DELAY_S secunde, interpolând pe traseu
  * între două poziții GPS reale. Așa mișcarea e continuă și reproduce exact opririle și pornirile reale.
  * Măsurat: GPS nou la 10–20 s, ajunge la noi după ~4–7 s → 18 s acoperă aproape toate cazurile.
- * Dacă datele întârzie, continuăm cu viteza estimată cel mult MAX_EXTRAPOLATE_S, apoi autobuzul așteaptă.
+ * Dacă datele întârzie (unele autobuze tac 80–240 s, 8 dec), autobuzul nu îngheață: continuă cu viteza
+ * estimată, care scade treptat (constanta EXTRAPOLATE_TAU_S), până la MAX_EXTRAPOLATE_S. La 6 m/s înseamnă
+ * cel mult ~90 m – nu trece mult de o stație unde poate a oprit. Când vine poziția nouă, recuperează lin
+ * distanța rămasă, cu cel mult CATCHUP_MAX_MPS, nu dintr-o dată.
  */
 export const PLAYBACK_DELAY_S = 18;
-const MAX_EXTRAPOLATE_S = 8;
+const MAX_EXTRAPOLATE_S = 60;
+const EXTRAPOLATE_TAU_S = 15;
+const FOLLOW_RATE = 6;    // 1/s – urmărirea normală a țintei
+const CATCHUP_MAX_MPS = 35; // recuperarea nu e mai rapidă de atât (~125 km/h pe ecran, dar continuă)
+const TELEPORT_M = 1200;  // peste atât înainte: altă poziție, nu recuperare → mutăm direct
 const MAX_SPEED = 20; // m/s
 const MAX_OFF_ROUTE_M = 45;
 const MAX_HEADING_DIFF = 75; // grade
@@ -238,7 +245,9 @@ export class MotionEngine {
         if (!h.length || tDisp <= h[0].t) target = h[0]?.along ?? s.along;
         else if (tDisp >= h[h.length - 1].t) {
           const extra = Math.min(MAX_EXTRAPOLATE_S, (tDisp - h[h.length - 1].t) / 1000);
-          target = Math.min(end, h[h.length - 1].along + s.speed * extra);
+          // viteză care scade exponențial: distanța = v·τ·(1 − e^(−t/τ))
+          const dist = s.speed > 1 ? s.speed * EXTRAPOLATE_TAU_S * (1 - Math.exp(-extra / EXTRAPOLATE_TAU_S)) : 0;
+          target = Math.min(end, h[h.length - 1].along + dist);
         } else {
           let k = 0;
           while (k < h.length - 2 && h[k + 1].t <= tDisp) k++;
@@ -246,8 +255,12 @@ export class MotionEngine {
           target = h[k].along + f * (h[k + 1].along - h[k].along);
         }
         const gap = target - s.shownAlong;
-        if (gap < -SNAP_BACK_M || gap > 400) s.shownAlong = target; // eroare mare / prea în urmă: mutăm direct
-        else if (gap > 0) s.shownAlong += Math.min(gap, gap * Math.min(1, dt * 6)); // urmărește lin ținta
+        if (gap < -SNAP_BACK_M || gap > TELEPORT_M) s.shownAlong = target; // eroare mare / prea în urmă: mutăm direct
+        else if (gap > 0) {
+          // urmărește lin ținta, dar niciodată mai repede de CATCHUP_MAX_MPS: după o pauză lungă a GPS-ului
+          // autobuzul recuperează vizibil, nu „sare”
+          s.shownAlong += Math.min(gap, gap * Math.min(1, dt * FOLLOW_RATE), CATCHUP_MAX_MPS * dt);
+        }
         // gap ≤ 0: nu mergem înapoi, așteptăm
         const pt = pointAt(shape, s.shownAlong);
         s.shownPos = pt.pos;
