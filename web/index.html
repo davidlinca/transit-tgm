@@ -167,6 +167,7 @@ var Motion = (() => {
   var EXTRAPOLATE_TAU_S = 15;
   var FOLLOW_RATE = 6;
   var CATCHUP_MAX_MPS = 35;
+  var SNAP_AFTER_PAUSE_MS = 3e3;
   var TELEPORT_M = 1200;
   var MAX_SPEED = 20;
   var MAX_OFF_ROUTE_M = 45;
@@ -219,6 +220,12 @@ var Motion = (() => {
       __publicField(this, "shapes", /* @__PURE__ */ new Map());
       __publicField(this, "byRoute", /* @__PURE__ */ new Map());
       __publicField(this, "last", Date.now());
+      __publicField(this, "snapNext", false);
+    }
+    /** Următorul cadru mută autobuzele direct la poziția corectă, fără animație de recuperare.
+     *  Pentru revenirea în pagină / aplicație: utilizatorul n-a văzut drumul, nu are rost să-l „recupereze” sub ochii lui. */
+    resync() {
+      this.snapNext = true;
     }
     hasShape(id) {
       return this.shapes.has(id);
@@ -319,6 +326,8 @@ var Motion = (() => {
     }
     /** Avansează animația și întoarce pozițiile de afișat. */
     frame(now = Date.now()) {
+      const snap = this.snapNext || now - this.last > SNAP_AFTER_PAUSE_MS;
+      this.snapNext = false;
       const dt = Math.min(0.5, Math.max(0, (now - this.last) / 1e3));
       this.last = now;
       const out = /* @__PURE__ */ new Map();
@@ -342,7 +351,7 @@ var Motion = (() => {
             target = h[k].along + f * (h[k + 1].along - h[k].along);
           }
           const gap = target - s.shownAlong;
-          if (gap < -SNAP_BACK_M || gap > TELEPORT_M) s.shownAlong = target;
+          if (snap || gap < -SNAP_BACK_M || gap > TELEPORT_M) s.shownAlong = target;
           else if (gap > 0) {
             s.shownAlong += Math.min(gap, gap * Math.min(1, dt * FOLLOW_RATE), CATCHUP_MAX_MPS * dt);
           }
@@ -350,6 +359,7 @@ var Motion = (() => {
           s.shownPos = pt.pos;
           bearing = pt.bearing;
         } else {
+          if (snap) s.shownPos = [...s.target];
           const rx = s.target[0] - s.shownPos[0], ry = s.target[1] - s.shownPos[1];
           const sx = s.vel[0] * dt, sy = s.vel[1] * dt;
           if (Math.abs(sx) >= Math.abs(rx) && Math.abs(sy) >= Math.abs(ry)) s.shownPos = [...s.target];
@@ -541,11 +551,34 @@ async function loadVehicles() {
   setLive(true);
 }
 
+// Realtime: canalul cade când laptopul adoarme, tabul stă mult în fundal sau rețeaua se schimbă. Fără reconectare,
+// harta rămânea doar pe reîncărcarea de la 20 s (autobuze „blocate”, apoi salturi).
+let channel = null, channelOk = false, retryTimer = null;
 function subscribe() {
-  sb.channel('vehicles')
+  if (channel) sb.removeChannel(channel);
+  channelOk = false;
+  channel = sb.channel('vehicles')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'vehicles_latest' }, (p) => { if (p.new?.vehicle_id) ingest(p.new, true); })
-    .subscribe((status) => { if (status === 'SUBSCRIBED') setLive(true); });
+    .subscribe((status) => {
+      channelOk = status === 'SUBSCRIBED';
+      if (channelOk) { clearTimeout(retryTimer); setLive(true); return; }
+      if (['CHANNEL_ERROR', 'TIMED_OUT', 'CLOSED'].includes(status) && !document.hidden) {
+        clearTimeout(retryTimer); retryTimer = setTimeout(subscribe, 5000);
+      }
+    });
 }
+
+// Revenire în pagină: datele proaspete imediat, autobuzele mutate direct la locul lor (nu „aleargă” să recupereze)
+async function resume() {
+  engine.resync();
+  await loadVehicles();
+  engine.resync();
+  if (!channelOk) subscribe();
+  if (selected?.kind === 'stop') loadArrivals(selected.id);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) resume(); });
+window.addEventListener('online', resume);
+window.addEventListener('pageshow', (e) => { if (e.persisted) resume(); });
 
 function setLive(ok, msg) {
   document.getElementById('liveDot').style.background = ok ? '' : '#DC2626';
@@ -820,7 +853,7 @@ function renderLinePanel(card) {
 
 // ---------- Pornire ----------
 loadStatic().then(loadVehicles).then(subscribe);
-setInterval(loadVehicles, 20000);           // rezervă + curăță autobuzele care nu mai transmit
+setInterval(() => { if (!document.hidden) loadVehicles(); }, 20000); // rezervă + curăță autobuzele care nu mai transmit
 setInterval(() => setLive(true), 5000);
 </script>
 </body>

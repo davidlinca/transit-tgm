@@ -35,4 +35,17 @@ assert.ok(at(lastShownFix + 30) - at(lastShownFix + 8) > 20, `îngheață în pa
 assert.ok(maxStep < 4, `salt prea mare la revenire: ${maxStep.toFixed(1)} m într-un cadru`);
 // la final ajunge din urmă poziția reală (afișare cu întârziere de 18 s)
 assert.ok(Math.abs(at(165) - v * (165 - PLAYBACK_DELAY_S)) < 60, `nu a recuperat: ${at(165)} vs ${v * (165 - PLAYBACK_DELAY_S)}`);
+// tab în fundal: niciun cadru 60 s → la revenire autobuzul e direct la locul lui, fără să „alerge”
+{
+  const e2 = new MotionEngine();
+  e2.addShape('s', coords, 'r');
+  const f2 = (t: number) => e2.update({ id: 'b', lon: lonAt(v * t), lat: 46.54, gpsTime: T0 + t * 1000, speedKmh: v * 3.6, bearing: 90, shapeId: 's', routeId: 'r' });
+  for (const t of [0, 12, 24]) f2(t);
+  for (let ms = 0; ms <= 30_000; ms += 100) e2.frame(T0 + ms);       // vizibil până la t=30
+  for (const t of [36, 48, 60, 72, 84]) f2(t);                         // date sosite cât tabul era în fundal
+  const back = e2.frame(T0 + 90_000).get('b')!;                        // primul cadru după 60 s
+  const m2 = (back.lon - 24.55) * 111320 * Math.cos((46.54 * Math.PI) / 180);
+  const want = v * (90 - PLAYBACK_DELAY_S);
+  assert.ok(Math.abs(m2 - want) < 15, `după revenire: ${m2.toFixed(0)} m, așteptat ~${want} m`);
+}
 console.log(`motion.test: ok (pas maxim ${maxStep.toFixed(1)} m/cadru)`);

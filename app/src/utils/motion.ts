@@ -55,6 +55,7 @@ const MAX_EXTRAPOLATE_S = 60;
 const EXTRAPOLATE_TAU_S = 15;
 const FOLLOW_RATE = 6;    // 1/s – urmărirea normală a țintei
 const CATCHUP_MAX_MPS = 35; // recuperarea nu e mai rapidă de atât (~125 km/h pe ecran, dar continuă)
+const SNAP_AFTER_PAUSE_MS = 3000; // cadre oprite mai mult de atât = pagina n-a fost vizibilă
 const TELEPORT_M = 1200;  // peste atât înainte: altă poziție, nu recuperare → mutăm direct
 const MAX_SPEED = 20; // m/s
 const MAX_OFF_ROUTE_M = 45;
@@ -124,6 +125,13 @@ export class MotionEngine {
   private shapes = new Map<string, Shape>();
   private byRoute = new Map<string, string[]>();
   private last = Date.now();
+  private snapNext = false;
+
+  /** Următorul cadru mută autobuzele direct la poziția corectă, fără animație de recuperare.
+   *  Pentru revenirea în pagină / aplicație: utilizatorul n-a văzut drumul, nu are rost să-l „recupereze” sub ochii lui. */
+  resync() {
+    this.snapNext = true;
+  }
 
   hasShape(id: string) {
     return this.shapes.has(id);
@@ -231,6 +239,10 @@ export class MotionEngine {
 
   /** Avansează animația și întoarce pozițiile de afișat. */
   frame(now = Date.now()): Map<string, { lon: number; lat: number; bearing: number }> {
+    // Pauză lungă între cadre (tab în fundal, ecran blocat, laptop adormit): browserul oprește animația.
+    // La revenire mutăm direct, altfel autobuzele ar alerga zeci de secunde să-și recupereze poziția.
+    const snap = this.snapNext || now - this.last > SNAP_AFTER_PAUSE_MS;
+    this.snapNext = false;
     const dt = Math.min(0.5, Math.max(0, (now - this.last) / 1000));
     this.last = now;
     const out = new Map<string, { lon: number; lat: number; bearing: number }>();
@@ -255,7 +267,7 @@ export class MotionEngine {
           target = h[k].along + f * (h[k + 1].along - h[k].along);
         }
         const gap = target - s.shownAlong;
-        if (gap < -SNAP_BACK_M || gap > TELEPORT_M) s.shownAlong = target; // eroare mare / prea în urmă: mutăm direct
+        if (snap || gap < -SNAP_BACK_M || gap > TELEPORT_M) s.shownAlong = target; // eroare mare / prea în urmă: mutăm direct
         else if (gap > 0) {
           // urmărește lin ținta, dar niciodată mai repede de CATCHUP_MAX_MPS: după o pauză lungă a GPS-ului
           // autobuzul recuperează vizibil, nu „sare”
@@ -266,6 +278,7 @@ export class MotionEngine {
         s.shownPos = pt.pos;
         bearing = pt.bearing;
       } else {
+        if (snap) s.shownPos = [...s.target] as LonLat;
         const rx = s.target[0] - s.shownPos[0], ry = s.target[1] - s.shownPos[1];
         const sx = s.vel[0] * dt, sy = s.vel[1] * dt;
         // înaintăm liniar, fără să depășim ținta
