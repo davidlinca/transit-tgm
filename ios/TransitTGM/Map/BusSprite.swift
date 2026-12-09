@@ -5,7 +5,33 @@ import CoreLocation
 // Desenele hărții (o dată pe culoare / direcție, la rezoluția ecranului): macheta 3D, macheta 2D de rezervă,
 // insigna liniei, pinii stațiilor, bulele. Pe hartă doar se mută și se rotesc.
 enum BusSprite {
-    // MARK: Macheta (9 dec seara): UN SINGUR model, văzut de sus, cu lumina de sus (simetrică) – arată la fel în orice
+    // MARK: Macheta 3D în stilul Uber (v2, 9 dec seara): modelul de acum (acoperiș colorat, aer condiționat, oglinzi,
+    // parbriz, faruri) randat din 36 de direcții (din 10 în 10°), cu o cameră înclinată FIXĂ la 56° și lumina fixă
+    // (harta nu se rotește, deci umbrele rămân corecte) – ios/tools/render_bus3d.py. Față de v1 (52°, 24 de cadre):
+    // camera mai sus → arată aproape la fel în orice direcție; pași de 10° + rotire fină ±5° → trecerea dintre cadre
+    // nu se vede. Culoarea liniei NU mai e compusă pe telefon: masca e o imagine „template” (SDF) pe care harta o
+    // colorează singură (`iconColor`) → aceleași 72 de imagini pentru toate liniile (≈ 4,7 MB dacă apar toate direcțiile;
+    // înainte până la ~9 MB + o compunere de ~1 ms pe fiecare culoare × direcție nouă, pe firul principal).
+    static let headings = 36
+    static func bus3DIndex(_ bearing: Double) -> (index: Int, residual: Double) {
+        let step = 360.0 / Double(headings)
+        let b = (bearing.truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360)
+        let i = Int((b / step).rounded()) % headings
+        var r = b - Double(i) * step
+        if r > 180 { r -= 360 }
+        return (i, r)
+    }
+    /// Numele imaginilor în stilul hărții (baza și masca unei direcții).
+    static func bus3DBaseName(_ i: Int) -> String { String(format: "b3b-%02d", i) }
+    static func bus3DMaskName(_ i: Int) -> String { String(format: "b3m-%02d", i) }
+    static func bus3DBase(_ i: Int) -> UIImage? { UIImage(named: String(format: "bus3d-b-%02d", i)) }
+    /// Masca: „template” → MapLibre o tratează ca SDF și o colorează cu `iconColor` (culoarea liniei).
+    static func bus3DMask(_ i: Int) -> UIImage? { UIImage(named: String(format: "bus3d-m-%02d", i))?.withRenderingMode(.alwaysTemplate) }
+    static var has3DModel: Bool { UIImage(named: "bus3d-b-00") != nil }
+    /// Mărimea autobuzului în imagine, la scara 1 (pt) – pentru ocolire.
+    static let model3DBody = (length: 40.0, width: 15.0)
+
+    // MARK: Macheta văzută de sus (rezervă, dacă lipsesc cadrele 3D): UN SINGUR model, văzut de sus, cu lumina de sus (simetrică) – arată la fel în orice
     // direcție, deci doar se rotește. Înainte (tgm-ios23): 24 de cadre randate din lateral, care se schimbau vizibil la
     // curbe (David: „unele apar într-un fel și după ce iau curba se schimbă”). Imaginile vin din
     // ios/tools/render_bus_top.py: „baza” (umbra, geamurile, aerul condiționat, umbrirea) și „masca” (culoarea liniei).

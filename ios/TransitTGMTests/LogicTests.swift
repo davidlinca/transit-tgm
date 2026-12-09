@@ -140,46 +140,100 @@ final class FrameRateTests: XCTestCase {
     }
 }
 
-// MARK: - Autobuzele nu trec unul prin altul
+// MARK: - Autobuzele nu se suprapun și arată cum stau de fapt (coadă, depășire, sens opus, intersecție)
 final class DeclutterTests: XCTestCase {
-    private let L = 40.0, W = 12.0
-    private func bus(_ id: String, _ x: Double, _ y: Double, _ h: Double) -> Declutter.Bus { .init(id: id, x: x, y: y, heading: h) }
+    private let L = 33.0, W = 12.0          // macheta la zoom 16, în metri
+    private func bus(_ id: String, _ x: Double, _ y: Double, _ h: Double, sel: Bool = false) -> Declutter.Bus {
+        .init(id: id, x: x, y: y, heading: h, selected: sel)
+    }
+    private func once(_ b: [Declutter.Bus]) -> [String: Declutter.Out] { Declutter.solveOnce(b, length: L, width: W) }
+
+    /// Unul în spatele altuia → rămân în linie (cel din spate se trage înapoi), NU alături.
+    func testQueueStaysInLine() {
+        let o = once([bus("A", 0, 0, 0), bus("B", 0, -15, 0)])
+        XCTAssertEqual(o["A"]?.push ?? 0, 0, accuracy: 1e-9)                    // cel din față rămâne pe loc
+        XCTAssertEqual(o["B"]?.push ?? 0, 0.92 * L - 15, accuracy: 1e-6)         // „bară la bară”
+        XCTAssertEqual(o["A"]?.lateral ?? 0, 0, accuracy: 1e-9)
+        XCTAssertEqual(o["B"]?.lateral ?? 0, 0, accuracy: 1e-9)
+        XCTAssertGreaterThan(o["A"]?.z ?? 0, o["B"]?.z ?? 0)                    // cel din față deasupra
+    }
+
+    func testThreeInQueueAndCap() {
+        let o = once([bus("a", 0, 0, 0), bus("b", 0, -10, 0), bus("c", 0, -20, 0)])
+        XCTAssertEqual(o["b"]?.push ?? 0, 0.92 * L - 10, accuracy: 1e-6)
+        XCTAssertEqual(o["c"]?.push ?? 0, 2 * 0.92 * L - 20, accuracy: 1e-6)
+        let many = once((0..<6).map { bus("\($0)", 0, -Double($0) * 2, 0) })
+        XCTAssertTrue(many.values.allSatisfy { $0.push <= 1.5 * L + 1e-9 })      // niciodată mai mult de 1,5 lungimi
+    }
+
+    /// Autobuzul ales rămâne exact unde e; cel din fața lui se mută puțin înainte.
+    func testSelectedBusNeverMoves() {
+        let o = once([bus("A", 0, 0, 0), bus("B", 0, -15, 0, sel: true)])
+        XCTAssertEqual(o["B"]?.push ?? 0, 0, accuracy: 1e-9)
+        XCTAssertEqual(o["B"]?.lateral ?? 0, 0, accuracy: 1e-9)
+        XCTAssertEqual(o["A"]?.push ?? 0, -(0.92 * L - 15), accuracy: 1e-6)
+    }
 
     func testOppositeDirectionsKeepRight() {
-        let o = Declutter.lateral([bus("a", 0, 0, 0), bus("b", 0, 10, 180)], length: L, width: W)
-        XCTAssertEqual(o["a"] ?? 0, W * 0.55, accuracy: 0.01)          // fiecare la dreapta lui
-        XCTAssertEqual(o["b"] ?? 0, W * 0.55, accuracy: 0.01)
-        let e = Declutter.lateral([bus("a", 0, 0, 90), bus("b", 5, 0, 270)], length: L, width: W)
-        XCTAssertGreaterThan(e["a"] ?? 0, 0); XCTAssertGreaterThan(e["b"] ?? 0, 0)
+        let o = once([bus("a", 0, 0, 0), bus("b", 0, 10, 180)])
+        XCTAssertEqual(o["a"]?.lateral ?? 0, W * 0.55, accuracy: 0.01)
+        XCTAssertEqual(o["b"]?.lateral ?? 0, W * 0.55, accuracy: 0.01)
+        XCTAssertEqual(o["a"]?.push ?? 0, 0, accuracy: 1e-9)
     }
 
-    func testOvertakingGoesLeft() {
-        let o = Declutter.lateral([bus("a", 0, 0, 0), bus("b", 0, 10, 0)], length: L, width: W)   // b e în fața lui a
-        XCTAssertLessThan(o["a"] ?? 0, 0)                               // cel din spate: pe stânga
-        XCTAssertGreaterThan(o["b"] ?? 0, 0)
-        XCTAssertGreaterThanOrEqual((o["b"] ?? 0) - (o["a"] ?? 0), W * 1.1 - 1e-9)
+    /// Chiar alături (benzi, străzi paralele) → rămân alături, în aceeași ordine.
+    func testSideBySideStaysSideBySide() {
+        let o = once([bus("A", 0, 0, 0), bus("B", 8, 3, 0)])
+        XCTAssertLessThan(o["A"]?.lateral ?? 0, 0)
+        XCTAssertGreaterThan(o["B"]?.lateral ?? 0, 0)
+        XCTAssertEqual((o["B"]?.lateral ?? 0) - (o["A"]?.lateral ?? 0) + 8, W * 1.1, accuracy: 1e-6)
+        XCTAssertEqual(o["B"]?.push ?? 0, 0, accuracy: 1e-9)
     }
 
-    func testQueueCrossingAndSeparatedAreLeftAlone() {
-        XCTAssertTrue(Declutter.lateral([bus("a", 0, 0, 0), bus("b", 0, 30, 0)], length: L, width: W).isEmpty)   // coadă (≥ 60%)
-        XCTAssertTrue(Declutter.lateral([bus("a", 0, 0, 0), bus("b", 0, 0, 90)], length: L, width: W).isEmpty)   // intersecție
-        XCTAssertTrue(Declutter.lateral([bus("a", 0, 0, 0), bus("b", 14, 0, 0)], length: L, width: W).isEmpty)   // deja pe benzi
-        XCTAssertTrue(Declutter.lateral([bus("a", 0, 0, 0)], length: L, width: W).isEmpty)
+    /// Depășire: stă la coadă până ajunge la nivelul celuilalt, apoi trece pe stânga; după ce se despart, revin.
+    func testOvertakeQueuesThenPassesOnTheLeft() {
+        let d = Declutter()
+        var o = d.solve([bus("A", 0, 0, 0), bus("B", 0, -20, 0)], length: L, width: W, now: 0)
+        XCTAssertEqual(d.mode("A", "B"), .queue)
+        XCTAssertGreaterThan(o["B"]?.push ?? 0, 0)
+        o = d.solve([bus("A", 0, 0, 0), bus("B", 0, -3, 0)], length: L, width: W, now: 1)
+        XCTAssertEqual(d.mode("A", "B"), .passing)
+        XCTAssertEqual(o["B"]?.push ?? 0, 0, accuracy: 1e-9)
+        XCTAssertLessThan(o["B"]?.lateral ?? 0, 0)                                // pe stânga
+        XCTAssertLessThan(abs(o["A"]?.lateral ?? 0), abs(o["B"]?.lateral ?? 0))  // se mută mai ales cel care depășește
+        o = d.solve([bus("A", 0, 0, 0), bus("B", 0, 10, 0)], length: L, width: W, now: 2)
+        XCTAssertEqual(d.mode("A", "B"), .passing)                               // a trecut: încă pe stânga, fără salt
+        XCTAssertLessThan(o["B"]?.lateral ?? 0, 0)
+        o = d.solve([bus("A", 0, 0, 0), bus("B", 0, 40, 0)], length: L, width: W, now: 3)
+        XCTAssertNil(o["A"]); XCTAssertNil(o["B"])                                // despărțiți: fiecare la locul lui
     }
 
-    func testThreeInARowGetThreeLanesWithinLimit() {
-        let o = Declutter.lateral([bus("a", 0, 0, 0), bus("b", 0, 5, 0), bus("c", 0, 10, 0)], length: L, width: W)
-        let xs = ["a", "b", "c"].map { o[$0] ?? 0 }.sorted()
-        XCTAssertGreaterThanOrEqual(xs[1] - xs[0], W * 1.1 - 0.2)
-        XCTAssertGreaterThanOrEqual(xs[2] - xs[1], W * 1.1 - 0.2)
-        XCTAssertTrue(xs.allSatisfy { abs($0) <= 1.5 * W + 1e-9 })      // niciodată mai mult de o bandă și jumătate
+    /// Coadă la stație: cel din spate vine și oprește în spatele celui din față → rămâne coadă (nu alături).
+    func testQueueAtStopStaysQueue() {
+        let d = Declutter()
+        for (t, y) in [(0.0, -30.0), (1, -20), (2, -12), (3, -12), (4, -12)] {
+            let o = d.solve([bus("A", 0, 0, 0), bus("B", 0.5, y, 0)], length: L, width: W, now: t)
+            XCTAssertEqual(d.mode("A", "B"), .queue)
+            XCTAssertEqual(o["B"]?.lateral ?? 0, 0, accuracy: 1e-9)
+        }
     }
 
-    func testDeterministicTieBreak() {
-        let a = Declutter.lateral([bus("a", 0, 0, 0), bus("b", 0, 0, 0)], length: L, width: W)
-        let b = Declutter.lateral([bus("b", 0, 0, 0), bus("a", 0, 0, 0)], length: L, width: W)   // altă ordine în listă
-        XCTAssertEqual(a["a"] ?? 0, b["a"] ?? 0, accuracy: 1e-9)
-        XCTAssertEqual(a["b"] ?? 0, b["b"] ?? 0, accuracy: 1e-9)
+    /// Intersecție: cel mai departe de punctul de întâlnire cedează (se trage înapoi pe traseul lui).
+    func testIntersectionYield() {
+        let o = once([bus("A", 0, -5, 0), bus("B", -20, 0, 90)])
+        XCTAssertEqual(o["A"]?.push ?? 0, 0, accuracy: 1e-9)
+        XCTAssertGreaterThan(o["B"]?.push ?? 0, 0)
+        XCTAssertGreaterThan(o["A"]?.z ?? 0, o["B"]?.z ?? 0)
+    }
+
+    func testDeterministicAndOverlapHelper() {
+        let a = once([bus("A", 0, 0, 0), bus("B", 0, 0, 0)])
+        let b = once([bus("B", 0, 0, 0), bus("A", 0, 0, 0)])
+        XCTAssertEqual(a["A"], b["A"]); XCTAssertEqual(a["B"], b["B"])
+        let sq = [(0.0, 0.0), (2, 0), (2, 2), (0, 2)]
+        XCTAssertTrue(Declutter.overlap(sq, sq.map { ($0.0 + 1, $0.1 + 1) }))
+        XCTAssertFalse(Declutter.overlap(sq, sq.map { ($0.0 + 3, $0.1) }))
+        XCTAssertTrue(once([bus("a", 0, 0, 0)]).isEmpty)
     }
 }
 
@@ -234,8 +288,38 @@ final class MapLogicTests: XCTestCase {
     }
 }
 
-// MARK: - Macheta (un singur model, văzut de sus)
+// MARK: - Macheta 3D (stilul Uber, 36 de direcții) + rezerva văzută de sus
 final class BusModelTests: XCTestCase {
+    func testHeadingIndex() {
+        func idx(_ b: Double) -> (Int, Double) { let r = BusSprite.bus3DIndex(b); return (r.index, r.residual) }
+        XCTAssertEqual(BusSprite.headings, 36)
+        XCTAssertEqual(idx(0).0, 0)
+        XCTAssertEqual(idx(4.9).0, 0); XCTAssertEqual(idx(4.9).1, 4.9, accuracy: 1e-9)
+        XCTAssertEqual(idx(5.1).0, 1); XCTAssertEqual(idx(5.1).1, -4.9, accuracy: 1e-9)
+        XCTAssertEqual(idx(359).0, 0); XCTAssertEqual(idx(359).1, -1, accuracy: 1e-9)
+        XCTAssertEqual(idx(-10).0, 35)
+        XCTAssertEqual(idx(720 + 90).0, 9)
+        for b in stride(from: -360.0, through: 720.0, by: 0.7) {
+            let (i, r) = idx(b)
+            XCTAssertTrue((0..<BusSprite.headings).contains(i))
+            XCTAssertLessThanOrEqual(abs(r), 5 + 1e-9, "rotirea rămasă prea mare la \(b)")
+        }
+    }
+
+    /// Toate cele 36 de direcții (bază + mască) sunt în aplicație; masca e „template” (o colorează harta).
+    func testRendered3DModelInBundle() throws {
+        XCTAssertTrue(BusSprite.has3DModel)
+        for i in 0..<BusSprite.headings {
+            let b = try XCTUnwrap(BusSprite.bus3DBase(i), "lipsește bus3d-b-\(i)")
+            let m = try XCTUnwrap(BusSprite.bus3DMask(i), "lipsește bus3d-m-\(i)")
+            XCTAssertEqual(m.renderingMode, .alwaysTemplate)
+            XCTAssertEqual(b.size, m.size, "baza și masca au aceeași mărime (același centru de rotire)")
+            XCTAssertLessThanOrEqual(max(b.size.width, b.size.height), 60)
+        }
+        XCTAssertEqual(BusSprite.bus3DBaseName(7), "b3b-07")
+        XCTAssertEqual(BusSprite.bus3DMaskName(35), "b3m-35")
+    }
+
     func testSingleModelInBundle() throws {
         XCTAssertTrue(BusSprite.hasModel)
         XCTAssertNotNil(UIImage(named: "bus-top-base"))

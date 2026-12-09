@@ -10,7 +10,7 @@ enum MapTap {
 
     static let stopLayers: Set<String> = ["stop-pin", "stop-name", "sel-stop-pin", "line-stop-dot", "line-stop-end", "line-stop-name"]
     static let followLayers: Set<String> = ["follow-eta", "follow-stop-dot"]
-    static let busLayers: Set<String> = ["bus-icon", "bus3d-body", "bus3d-glass", "bus3d-roof"]
+    static let busLayers: Set<String> = ["bus-icon", "bus-color", "bus3d-body", "bus3d-glass", "bus3d-roof"]
     static let badgeLayers: Set<String> = ["bus-badge"]
     /// Zona de apăsare: 64 × 64 pt în jurul degetului (mai mare decât minimul de 44 pt din ghidurile Apple).
     static let radius: CGFloat = 32

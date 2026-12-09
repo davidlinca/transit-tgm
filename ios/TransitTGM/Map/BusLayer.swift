@@ -3,8 +3,9 @@ import MapLibre
 import CoreLocation
 
 /// Stratul autobuzelor: o sursă cu un punct pe autobuz (doar cele din ecran + margine), desenată din display link.
-/// - UN SINGUR model de autobuz (văzut de sus, lumina de sus): doar se rotește, arată la fel în orice direcție;
-/// - autobuzele nu trec unul prin altul: ocolire laterală lină (`Declutter`), ca în trafic, pe dreapta;
+/// - macheta 3D în stilul Uber (36 de direcții, camera la 56°), colorată de hartă (mască SDF + `iconColor`);
+/// - autobuzele nu se suprapun și arată cum stau de fapt (`Declutter`): în coadă unul după altul, depășire pe stânga,
+///   sens opus pe dreapta, cedare în intersecții;
 /// - în modul 3D, de aproape: macheta ridicată (fill-extrusion) printre clădiri;
 /// - insigna liniei ca imagine (nu text: textul se re-așează la fiecare mutare și costă procesor);
 /// - autobuzul ales: halou + bula „Actualizat acum 8 s”, deasupra celorlalte.
@@ -16,8 +17,12 @@ final class BusLayer {
     private var source: MLNShapeSource?
     private var solids: MLNShapeSource?
     private var shownBearing: [String: Double] = [:]
-    /// Deplasarea laterală afișată acum (m, + = la dreapta) – se apropie lin de țintă.
+    /// Ocolirea afișată acum: lateral (m, + = la dreapta) și înapoi pe traseu (m) – se apropie lin de țintă.
     private var shownOffset: [String: Double] = [:]
+    private var shownPush: [String: Double] = [:]
+    private var drawOrder: [String: Int] = [:]
+    /// Ține minte deciziile (coadă / depășire / alături / cedare) cât timp o pereche e aproape.
+    private let declutter = Declutter()
     /// Unde e desenat fiecare autobuz acum (cu ocolirea) – pentru apăsări.
     private(set) var displayed: [String: CLLocationCoordinate2D] = [:]
     private var lastFrame: CFTimeInterval = 0
@@ -29,7 +34,8 @@ final class BusLayer {
     private(set) var maxVisibleSpeed: Double = 0      // m/s, cel mai rapid autobuz din ecran
     private(set) var animating = false                // se rotește / ocolește ceva chiar acum
     private(set) var dodging = 0                      // câte autobuze sunt deplasate lateral
-    /// Folosim macheta randată dacă imaginile ei sunt în aplicație (altfel macheta desenată în cod).
+    /// Macheta 3D (cadrele randate) dacă e în aplicație; altfel macheta văzută de sus; altfel cea desenată în cod.
+    private let use3DModel = BusSprite.has3DModel
     private let useModel = BusSprite.hasModel
 
     /// Mărimea machetei pe ecran după zoom (aceleași valori ca în stil – și pentru ocolire).
@@ -83,16 +89,21 @@ final class BusLayer {
         halo.circlePitchAlignment = NSExpression(forConstantValue: "map")
         style.addLayer(halo)
 
-        let icon = MLNSymbolStyleLayer(identifier: "bus-icon", source: src)
-        icon.iconImageName = NSExpression(forKeyPath: "icon")
-        icon.iconRotation = NSExpression(forKeyPath: "rot")
-        icon.iconRotationAlignment = NSExpression(forConstantValue: "map")
-        icon.iconPitchAlignment = NSExpression(forConstantValue: "map")      // văzut de sus: stă culcat pe hartă
-        icon.iconScale = useModel ? zoom(Self.scaleStops) : zoom([11: 0.42, 14: 0.62, 16: 0.82, 18: 1.15])
-        icon.iconOpacity = NSExpression(forKeyPath: "opacity")
-        icon.symbolSortKey = NSExpression(forKeyPath: "z")                    // autobuzul ales deasupra celorlalte
-        MapEnv.floating(icon)
-        style.addLayer(icon)
+        // două straturi cu aceleași puncte: culoarea liniei (masca SDF), apoi baza (alb, geamuri, umbre) deasupra
+        for (id, key) in [("bus-color", "mask"), ("bus-icon", "icon")] {
+            let l = MLNSymbolStyleLayer(identifier: id, source: src)
+            l.iconImageName = NSExpression(forKeyPath: key)
+            if key == "mask" { l.iconColor = NSExpression(format: "CAST(color, 'UIColor')") }
+            l.iconRotation = NSExpression(forKeyPath: "rot")
+            l.iconRotationAlignment = NSExpression(forConstantValue: "map")
+            // macheta 3D e deja „în perspectivă” (stă cu fața la cameră); cea văzută de sus stă culcată pe hartă
+            l.iconPitchAlignment = NSExpression(forConstantValue: use3DModel ? "viewport" : "map")
+            l.iconScale = use3DModel || useModel ? zoom(Self.scaleStops) : zoom([11: 0.42, 14: 0.62, 16: 0.82, 18: 1.15])
+            l.iconOpacity = NSExpression(forKeyPath: "opacity")
+            l.symbolSortKey = NSExpression(forKeyPath: "z")                    // autobuzul ales deasupra celorlalte
+            MapEnv.floating(l)
+            style.addLayer(l)
+        }
     }
 
     // MARK: Straturi (deasupra stațiilor)
@@ -128,6 +139,7 @@ final class BusLayer {
         let live = env.live.vehicles
         if shownBearing.count > live.count + 20 { shownBearing = shownBearing.filter { live[$0.key] != nil } }
         if shownOffset.count > live.count + 20 { shownOffset = shownOffset.filter { live[$0.key] != nil } }
+        if shownPush.count > live.count + 20 { shownPush = shownPush.filter { live[$0.key] != nil } }
         if displayed.count > live.count + 20 { displayed = displayed.filter { live[$0.key] != nil } }
     }
 
@@ -155,8 +167,9 @@ final class BusLayer {
         let scale3D = use3D ? max(1, min(4, 44 * mpp / 12)) : 1
         // mărimea machetei pe ecran, în metri (pentru ocolire)
         let s = Self.scale(atZoom: map.zoomLevel)
-        let bodyL = use3D ? 12 * scale3D : BusSprite.modelBody.length * s * mpp
-        let bodyW = use3D ? 2.55 * scale3D * 1.6 : BusSprite.modelBody.width * s * mpp
+        let body = use3DModel ? BusSprite.model3DBody : BusSprite.modelBody
+        let bodyL = use3D ? 12 * scale3D : body.length * s * mpp
+        let bodyW = use3D ? 2.55 * scale3D * 1.6 : body.width * s * mpp
 
         // 1. cine e în ecran, unde și încotro
         struct Item { let id: String; let v: Vehicle; let c: CLLocationCoordinate2D; let bearing: Double }
@@ -185,20 +198,32 @@ final class BusLayer {
             items.append(Item(id: id, v: v, c: c, bearing: br))
         }
 
-        // 2. ocolirea: ținta laterală pentru fiecare, apoi apropiere lină (τ 0,3 s)
-        let targets = Declutter.lateral(items.map {
+        // 2. ocolirea (`Declutter`): ținte – înapoi pe traseu (coadă, intersecții) și lateral (sens opus, alături,
+        //    depășire); apoi apropiere lină (τ 0,3 s). Revenirea înainte (după o coadă sau o intersecție) e limitată la
+        //    1,5 lungimi de machetă pe secundă – autobuzul „pornește” după cel din față, nu sare.
+        let targets = declutter.solve(items.map {
             Declutter.Bus(id: $0.id, x: ($0.c.longitude - center.longitude) * mLon, y: ($0.c.latitude - center.latitude) * mLat,
-                          heading: $0.bearing)
-        }, length: bodyL, width: bodyW)
+                          heading: $0.bearing, selected: $0.id == sel)
+        }, length: bodyL, width: bodyW, now: t)
         var nudging = false, dodgingNow = 0
         let k = 1 - exp(-dt / 0.3)
+        drawOrder.removeAll(keepingCapacity: true)
         for it in items {
-            let target = targets[it.id] ?? 0
+            let target = targets[it.id] ?? Declutter.Out()
+            drawOrder[it.id] = target.z
+            // lateral
             let cur = shownOffset[it.id] ?? 0
-            var next = cur + (target - cur) * k
-            if abs(target - next) < bodyW * 0.01 { next = target }
-            if next != cur { nudging = true; changed = true }
-            if next == 0 { shownOffset[it.id] = nil } else { shownOffset[it.id] = next; dodgingNow += 1 }
+            var next = cur + (target.lateral - cur) * k
+            if abs(target.lateral - next) < bodyW * 0.01 { next = target.lateral }
+            // înapoi / înainte pe traseu
+            let curP = shownPush[it.id] ?? 0
+            var nextP = target.push >= curP ? curP + (target.push - curP) * k
+                                           : max(target.push, curP - min((curP - target.push) * k, 1.5 * bodyL * dt))
+            if abs(target.push - nextP) < bodyL * 0.005 { nextP = target.push }
+            if next != cur || nextP != curP { nudging = true; changed = true }
+            shownOffset[it.id] = next == 0 ? nil : next
+            shownPush[it.id] = nextP == 0 ? nil : nextP
+            if next != 0 || nextP != 0 { dodgingNow += 1 }
         }
 
         // 3. punctele (și machetele ridicate) – doar dacă s-a schimbat ceva
@@ -215,8 +240,20 @@ final class BusLayer {
         var blocks: [MLNPolygonFeature] = []
         features.reserveCapacity(items.count + 1)
         for it in items {
-            let id = it.id, v = it.v, br = it.bearing
-            var c = it.c
+            let id = it.id, v = it.v
+            var c = it.c, br = it.bearing
+            if let push = shownPush[id] {
+                // înapoi (sau înainte) pe TRASEUL lui, ca să rămână pe stradă și la curbe; fără traseu: în linie dreaptă
+                if let pos = live.motion.along(id, now: now), let shape = live.shapes.shapes[pos.shapeID] {
+                    let (pc, pb) = shape.point(at: pos.along - push)
+                    c = pc
+                    let d = ((pb - br + 540).truncatingRemainder(dividingBy: 360)) - 180
+                    br = (br + d + 360).truncatingRemainder(dividingBy: 360)
+                } else {
+                    let h = br * .pi / 180
+                    c = CLLocationCoordinate2D(latitude: c.latitude - push * cos(h) / mLat, longitude: c.longitude - push * sin(h) / mLon)
+                }
+            }
             if let o = shownOffset[id] {                                  // la dreapta direcției de mers
                 let h = br * .pi / 180
                 c = CLLocationCoordinate2D(latitude: c.latitude - o * sin(h) / mLat, longitude: c.longitude + o * cos(h) / mLon)
@@ -225,8 +262,17 @@ final class BusLayer {
             let hex = v.route_color ?? "#94A3B8"
             // culoarea se citește doar când facem o imagine nouă (nu la fiecare cadru)
             let color = { UIColor(hex: hex) ?? .systemGray }
-            var iconName: String?
-            if !use3D {
+            var iconName: String?, maskName: String?, rot = br
+            if !use3D, use3DModel {
+                // cadrul cel mai apropiat de direcție + rotirea fină rămasă (cel mult ±5°)
+                let (i, r) = BusSprite.bus3DIndex(br)
+                let b = BusSprite.bus3DBaseName(i), m = BusSprite.bus3DMaskName(i)
+                if env.image(b, in: style, make: { BusSprite.bus3DBase(i) }),
+                   env.image(m, in: style, make: { BusSprite.bus3DMask(i) }) {
+                    iconName = b; maskName = m; rot = r
+                }
+            }
+            if !use3D, iconName == nil {
                 if useModel {
                     let n = BusSprite.modelName(hex)
                     if env.image(n, in: style, make: { BusSprite.model(color: color()) }) { iconName = n }
@@ -243,10 +289,14 @@ final class BusLayer {
             let f = MLNPointFeature()
             f.coordinate = c
             let opacity: Double = v.route_id == nil ? 0.5 : live.gpsAge(id) > 60 ? 0.65 : 1.0
+            // ordinea de desenare: autobuzul ales deasupra, apoi cel din față al unei cozi peste cel din spate
             var attrs: [String: Any] = ["id": id, "badge": badgeName, "sel": id == sel, "color": hex, "opacity": opacity,
-                                        "z": id == sel ? 1 : 0]
+                                        "z": id == sel ? 1000 : (drawOrder[id] ?? 0)]
             if use3D { blocks += Self.blocks(c, bearing: br, hex: hex, id: id, scale: scale3D) }
-            else if let iconName { attrs["icon"] = iconName; attrs["rot"] = br }
+            else if let iconName {
+                attrs["icon"] = iconName; attrs["rot"] = rot
+                if let maskName { attrs["mask"] = maskName }
+            }
             f.attributes = attrs
             features.append(f)
             // autobuzul ales: bula „Actualizat acum 8 s” deasupra lui (sursa e mereu vizibilă)
@@ -255,7 +305,7 @@ final class BusLayer {
                 let un = "upd-\(txt)-\(env.darkMap ? 1 : 0)"
                 _ = env.image(un, in: style) { BusSprite.bubble(txt.prefix(1).uppercased() + txt.dropFirst(), dark: env.darkMap) }
                 env.useTransient(un, kind: "upd")
-                let u = MLNPointFeature(); u.coordinate = c; u.attributes = ["upd": un, "z": 1]
+                let u = MLNPointFeature(); u.coordinate = c; u.attributes = ["upd": un, "z": 1001]
                 features.append(u)
             }
         }
