@@ -146,7 +146,8 @@ struct TransitMapView: UIViewRepresentable {
 
         static func isPOI(_ id: String) -> Bool { id.split(whereSeparator: { $0 == "_" || $0 == "-" }).contains("poi") }
 
-        /// 3D: hartă înclinată + clădiri ridicate (din datele OpenMapTiles) + macheta ridicată de aproape.
+        /// 3D: hartă înclinată + clădiri ridicate (din datele OpenMapTiles); autobuzele trec singure pe cadrele văzute din
+        /// unghiul hărții înclinate (BusLayer).
         func set3D(_ on: Bool) {
             guard on != env.threeD, let map, let style = map.style else { return }
             env.threeD = on
@@ -207,8 +208,7 @@ struct TransitMapView: UIViewRepresentable {
         private func updateFrameRate() {
             guard let link, let map else { return }
             let fps = FrameRate.buses(maxSpeed: buses.maxVisibleSpeed, metersPerPoint: map.metersPerPoint(atLatitude: map.centerCoordinate.latitude),
-                                      mode: energy, animating: buses.animating, cameraMoving: cameraMoving, covered: covered,
-                                      threeDClose: env.threeD && map.zoomLevel >= 15.5)
+                                      mode: energy, animating: buses.animating, cameraMoving: cameraMoving, covered: covered)
             MapDiagnostics.shared.target(fps: fps, speed: buses.maxVisibleSpeed, dodging: buses.dodging)
             guard fps != lastFPS else { return }
             lastFPS = fps

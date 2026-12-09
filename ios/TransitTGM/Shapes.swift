@@ -9,14 +9,52 @@ struct RouteShape {
     var length: Double { cum.last ?? 0 }
 
     init(lonLat: [[Double]]) {
-        coords = lonLat.compactMap { $0.count >= 2 ? CLLocationCoordinate2D(latitude: $0[1], longitude: $0[0]) : nil }
-        let lat0 = coords.isEmpty ? 46.54 : coords[coords.count / 2].latitude
+        let raw = lonLat.compactMap { $0.count >= 2 ? CLLocationCoordinate2D(latitude: $0[1], longitude: $0[0]) : nil }
+        let lat0 = raw.isEmpty ? 46.54 : raw[raw.count / 2].latitude
         ky = 111_320; kx = 111_320 * cos(lat0 * .pi / 180)
+        coords = Self.despiked(raw, kx: kx, ky: ky)
         var c: [Double] = [0]
         for i in coords.indices.dropFirst() {
             c.append(c[i - 1] + hypot((coords[i].longitude - coords[i - 1].longitude) * kx, (coords[i].latitude - coords[i - 1].latitude) * ky))
         }
         cum = c
+    }
+
+    /// Scoate „vârfurile” din traseu (9 dec seara, bug „se învârt și sar”): un segment care merge înainte ≤ `maxSpike` m
+    /// și se întoarce (> 150°). Măsurat: 17 astfel de întoarceri în 14 din 69 de trasee, cele mai multe de 0,6–16 m
+    /// (resturi ale alinierii la stradă); autobuzul intra în vârf și se rotea de două ori pe loc. Verificat pe cele 12
+    /// locuri reale: 11 dispar, rămâne doar întoarcerea de 40 m de la capătul liniei 42 (traseul chiar revine pe aceeași
+    /// stradă) – acolo autobuzul se întoarce lin (vezi `heading`).
+    /// Doar pentru desen și mișcare pe telefon; datele GTFS de pe server rămân neatinse.
+    static func despiked(_ pts: [CLLocationCoordinate2D], kx: Double, ky: Double, maxSpike: Double = 20) -> [CLLocationCoordinate2D] {
+        func d(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> Double {
+            hypot((b.longitude - a.longitude) * kx, (b.latitude - a.latitude) * ky)
+        }
+        var out: [CLLocationCoordinate2D] = []
+        out.reserveCapacity(pts.count)
+        for p in pts {
+            if let last = out.last, d(last, p) < 0.3 { continue }               // puncte dublate
+            out.append(p)
+            while out.count >= 3 {
+                let a = out[out.count - 3], b = out[out.count - 2], c = out[out.count - 1]
+                let v1 = ((b.longitude - a.longitude) * kx, (b.latitude - a.latitude) * ky)
+                let v2 = ((c.longitude - b.longitude) * kx, (c.latitude - b.latitude) * ky)
+                let l1 = hypot(v1.0, v1.1), l2 = hypot(v2.0, v2.1)
+                guard l1 > 0, l2 > 0, (v1.0 * v2.0 + v1.1 * v2.1) / (l1 * l2) < -0.866, min(l1, l2) <= maxSpike else { break }
+                out.remove(at: out.count - 2)                                     // vârful
+                if out.count >= 2, d(out[out.count - 2], out[out.count - 1]) < 0.3 { out.removeLast() }
+            }
+        }
+        return out
+    }
+
+    /// Direcția de mers la `along`, ca o coardă pe ±`window` m de traseu (nu doar segmentul curent): un zigzag de câțiva
+    /// metri sau un colț ascuțit nu mai rotesc autobuzul brusc; la o întoarcere lungă se rotește lin.
+    func heading(at along: Double, window: Double = 8) -> Double {
+        let a = point(at: along - window).0, b = point(at: along + window).0
+        let dx = (b.longitude - a.longitude) * kx, dy = (b.latitude - a.latitude) * ky
+        if hypot(dx, dy) < 2 { return point(at: along).1 }
+        return (atan2(dx, dy) * 180 / .pi + 360).truncatingRemainder(dividingBy: 360)
     }
 
     /// Cel mai apropiat punct de pe traseu. Cu `near` căutăm doar în ±400 m de poziția anterioară

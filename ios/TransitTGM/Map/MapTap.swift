@@ -10,7 +10,7 @@ enum MapTap {
 
     static let stopLayers: Set<String> = ["stop-pin", "stop-name", "sel-stop-pin", "line-stop-dot", "line-stop-end", "line-stop-name"]
     static let followLayers: Set<String> = ["follow-eta", "follow-stop-dot"]
-    static let busLayers: Set<String> = ["bus-icon", "bus-color", "bus3d-body", "bus3d-glass", "bus3d-roof"]
+    static let busLayers: Set<String> = ["bus-icon", "bus-color"]
     static let badgeLayers: Set<String> = ["bus-badge"]
     /// Zona de apăsare: 64 × 64 pt în jurul degetului (mai mare decât minimul de 44 pt din ghidurile Apple).
     static let radius: CGFloat = 32
@@ -47,8 +47,7 @@ enum MapTap {
         if let fs = env.app.followStop, !map.visibleFeatures(in: rect, styleLayerIdentifiers: followLayers).isEmpty {
             offerStop(dist(.init(latitude: fs.platform.lat, longitude: fs.platform.lon)), .followStop)
         }
-        // cel mai apropiat autobuz (după centrul machetei, acolo unde e DESENAT – cu ocolirea; insigna e deasupra lui,
-        // deci −24 pt)
+        // cel mai apropiat autobuz (după centrul machetei, acolo unde e DESENAT – cu ocolirea; insigna e pe acoperiș)
         var nearBus: (d: CGFloat, target: Target)?
         func offerBus(_ d: CGFloat, _ t: Target) { if nearBus == nil || d < nearBus!.d { nearBus = (d, t) } }
         func busAt(_ id: String) -> CLLocationCoordinate2D? { buses.displayed[id] ?? env.live.motion.pose(id, now: now)?.coordinate }
@@ -58,7 +57,7 @@ enum MapTap {
         }
         for f in map.visibleFeatures(in: rect, styleLayerIdentifiers: badgeLayers) {
             guard let id = f.attribute(forKey: "id") as? String, let c = busAt(id) else { continue }
-            offerBus(max(0, dist(c) - 24), .bus(id, c))
+            offerBus(dist(c), .bus(id, c))
         }
         switch choose(stop: nearStop?.d, bus: nearBus?.d) {
         case .stop?: return nearStop?.target

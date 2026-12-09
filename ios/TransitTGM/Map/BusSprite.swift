@@ -21,13 +21,20 @@ enum BusSprite {
         if r > 180 { r -= 360 }
         return (i, r)
     }
+    // Două seturi de cadre (9 dec noaptea): `bus3d` pentru harta plată (camera la 56°) și `bus3dt` pentru harta înclinată
+    // din modul 3D (camera la 35°, exact unghiul hărții la pitch 55°) – aceeași machetă, văzută cum o vede harta.
+    // Înainte, în modul 3D de aproape, autobuzul era o cutie ridicată (fill-extrusion) mărită de până la 4× ca să se vadă,
+    // care se suprapunea cu vecinii și cu clădirile; acum e aceeași imagine ca în 2D, la mărimea ei.
     /// Numele imaginilor în stilul hărții (baza și masca unei direcții).
-    static func bus3DBaseName(_ i: Int) -> String { String(format: "b3b-%02d", i) }
-    static func bus3DMaskName(_ i: Int) -> String { String(format: "b3m-%02d", i) }
-    static func bus3DBase(_ i: Int) -> UIImage? { UIImage(named: String(format: "bus3d-b-%02d", i)) }
+    static func bus3DBaseName(_ i: Int, tilted: Bool = false) -> String { String(format: tilted ? "b3tb-%02d" : "b3b-%02d", i) }
+    static func bus3DMaskName(_ i: Int, tilted: Bool = false) -> String { String(format: tilted ? "b3tm-%02d" : "b3m-%02d", i) }
+    static func bus3DBase(_ i: Int, tilted: Bool = false) -> UIImage? { UIImage(named: String(format: tilted ? "bus3dt-b-%02d" : "bus3d-b-%02d", i)) }
     /// Masca: „template” → MapLibre o tratează ca SDF și o colorează cu `iconColor` (culoarea liniei).
-    static func bus3DMask(_ i: Int) -> UIImage? { UIImage(named: String(format: "bus3d-m-%02d", i))?.withRenderingMode(.alwaysTemplate) }
+    static func bus3DMask(_ i: Int, tilted: Bool = false) -> UIImage? {
+        UIImage(named: String(format: tilted ? "bus3dt-m-%02d" : "bus3d-m-%02d", i))?.withRenderingMode(.alwaysTemplate)
+    }
     static var has3DModel: Bool { UIImage(named: "bus3d-b-00") != nil }
+    static var hasTiltedModel: Bool { UIImage(named: "bus3dt-b-00") != nil }
     /// Mărimea autobuzului în imagine, la scara 1 (pt) – pentru ocolire.
     static let model3DBody = (length: 40.0, width: 15.0)
 
@@ -62,10 +69,18 @@ enum BusSprite {
     static func badgeName(_ label: String, _ hex: String) -> String { "badge-\(label)-" + hex.replacingOccurrences(of: "#", with: "") }
 
     /// Insigna cu numărul liniei (culoarea liniei, contur alb), ca pe web și în listele aplicației.
+    /// Mărimea insignei (pt, la scara 1) – și pentru ocolire (insigna stă pe acoperiș, face parte din contur).
+    static func badgeSize(_ label: String) -> CGSize {
+        if let s = badgeSizes[label] { return s }
+        let w = max(22, (label as NSString).size(withAttributes: [.font: UIFont.onest(12, .heavy)]).width + 10)
+        let s = CGSize(width: w + 3, height: 19)
+        badgeSizes[label] = s
+        return s
+    }
+    private static var badgeSizes: [String: CGSize] = [:]
     static func badge(_ label: String, color: UIColor, text: UIColor) -> UIImage {
         let font = UIFont.onest(12, .heavy)
-        let w = max(22, (label as NSString).size(withAttributes: [.font: font]).width + 10)
-        let size = CGSize(width: w + 3, height: 19)
+        let size = badgeSize(label), w = size.width - 3
         return UIGraphicsImageRenderer(size: size).image { _ in
             let r = CGRect(x: 1.5, y: 1.5, width: w, height: 16)
             let p = UIBezierPath(roundedRect: r, cornerRadius: 5)
@@ -247,22 +262,6 @@ enum BusSprite {
             bg.setFill(); shape.fill()
             ctx.cgContext.restoreGState()
             (text as NSString).draw(at: CGPoint(x: pill.minX + 10, y: pill.midY - sz.height / 2), withAttributes: [.font: f, .foregroundColor: fg])
-        }
-    }
-
-    // MARK: Macheta 3D (doar în modul 3D, de aproape): conturul autobuzului la poziția și direcția lui
-    /// Un dreptunghi cu colțurile din față teșite, în metri (lungime × lățime), centrat la `offset` m în față.
-    static func footprint(_ c: CLLocationCoordinate2D, bearing: Double, length: Double, width: Double,
-                          chamfer: Double, offset: Double = 0) -> [CLLocationCoordinate2D] {
-        let b = bearing * .pi / 180, cb = cos(b), sb = sin(b)
-        let hl = length / 2, hw = width / 2
-        let local: [(Double, Double)] = [(-hw, -hl), (hw, -hl), (hw, hl - chamfer), (hw - chamfer, hl),
-                                         (-hw + chamfer, hl), (-hw, hl - chamfer), (-hw, -hl)]
-        let mLat = 111_320.0, mLon = 111_320.0 * cos(c.latitude * .pi / 180)
-        return local.map { x, y0 in
-            let y = y0 + offset
-            let east = x * cb + y * sb, north = -x * sb + y * cb
-            return CLLocationCoordinate2D(latitude: c.latitude + north / mLat, longitude: c.longitude + east / mLon)
         }
     }
 

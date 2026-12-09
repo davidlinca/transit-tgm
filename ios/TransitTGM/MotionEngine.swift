@@ -150,13 +150,16 @@ final class MotionEngine {
         guard let k = frames[id] else { return nil }
         let u = k.u(now)
         if let sid = k.shapeID, let shape = shapes.shapes[sid] {
-            let (c, br) = shape.point(at: k.a0 + (k.a1 - k.a0) * u)
-            return Pose(coordinate: c, bearing: br)
+            let a = k.a0 + (k.a1 - k.a0) * u
+            // direcția: coarda pe ±8 m de traseu (fără rotiri bruște la zigzaguri / colțuri ascuțite)
+            return Pose(coordinate: shape.point(at: a).0, bearing: shape.heading(at: a))
         }
         let c = CLLocationCoordinate2D(latitude: k.c0.latitude + (k.c1.latitude - k.c0.latitude) * u,
                                        longitude: k.c0.longitude + (k.c1.longitude - k.c0.longitude) * u)
         let dy = (k.c1.latitude - k.c0.latitude) * 111_320, dx = (k.c1.longitude - k.c0.longitude) * 111_320 * cos(c.latitude * .pi / 180)
-        return Pose(coordinate: c, bearing: hypot(dx, dy) > 1 ? (atan2(dx, dy) * 180 / .pi + 360).truncatingRemainder(dividingBy: 360) : nil)
+        // fără traseu: direcția doar dacă s-a mișcat clar (≥ 3 m într-o secundă) – altfel zgomotul GPS al unui autobuz
+        // oprit îl rotea în toate părțile
+        return Pose(coordinate: c, bearing: hypot(dx, dy) >= 3 ? (atan2(dx, dy) * 180 / .pi + 360).truncatingRemainder(dividingBy: 360) : nil)
     }
 
     /// Unde e autobuzul pe traseu acum (metri de la începutul traseului), dacă merge pe traseu.

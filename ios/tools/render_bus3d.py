@@ -7,12 +7,17 @@ Față de v1 (52°, 24 de cadre): camera mai sus (56°) (laturile se văd, dar a
 „unele apar într-un fel și după ce iau curba se schimbă”), 36 de cadre (din 10 în 10°, rotire fină rămasă ±5°),
 autobuz mai lat (×1,3, se vede de departe).
 
-Pentru fiecare direcție scrie două imagini @3x, decupate simetric în jurul centrului autobuzului:
-  bus3d-b-NN@3x.png – tot ce nu ține de culoarea liniei (alb, geamuri, roți, umbră, faruri) + umbrirea zonelor colorate
-  bus3d-m-NN@3x.png – silueta autobuzului (alb opac). În aplicație e o imagine „template” (SDF): harta o colorează
-                      direct cu culoarea liniei → aceleași 72 de imagini pentru toate liniile, fără compunere pe telefon.
+Două seturi (9 dec seara, „cea mai bună metodă pentru 3D”): același model, văzut din unghiul hărții pe care e desenat
+  bus3d-*   – harta plată (2D): camera la 56°
+  bus3dt-*  – harta înclinată (modul 3D, pitch 55°): camera la 35°, exact ca harta → autobuzul stă „în” oraș
+Pentru fiecare direcție, două imagini @3x, decupate simetric în jurul centrului autobuzului:
+  …-b-NN@3x.png – tot ce nu ține de culoarea liniei (alb, geamuri, roți, umbră, faruri) + umbrirea zonelor colorate
+  …-m-NN@3x.png – silueta autobuzului (alb opac). În aplicație e o imagine „template” (SDF): harta o colorează
+                   direct cu culoarea liniei → aceleași imagini pentru toate liniile, fără compunere pe telefon.
+Plus conturul REAL al fiecărui cadru (poligon convex, pt) → ios/TransitTGM/Map/BusShapes.swift: ocolirea autobuzelor
+lucrează cu forma desenată, nu cu un dreptunghi aproximativ.
 
-    python3 ios/tools/render_bus3d.py   → ios/TransitTGM/BusModel/
+    python3 ios/tools/render_bus3d.py   → ios/TransitTGM/BusModel/ + Map/BusShapes.swift
 """
 import math, pathlib, sys
 import numpy as np
@@ -24,9 +29,16 @@ CANVAS_PT = 60               # pânza de lucru (pt); la final se decupează
 SS = 4                       # supraeșantionare
 PX = CANVAS_PT * 3 * SS
 M2PX = 3.3 * 3 * SS          # metri → pixeli (12 m ≈ 40 pt)
-ELEV = math.radians(float(sys.argv[1]) if len(sys.argv) > 1 else 56)
+SETS = [("bus3d", 56), ("bus3dt", 35)]                  # (prefix, unghiul camerei deasupra orizontului)
+ELEV = math.radians(56)
 LIGHT = np.array([-0.45, 0.55, 0.70]); LIGHT /= np.linalg.norm(LIGHT)
 VIEW = np.array([0, -math.cos(ELEV), math.sin(ELEV)])   # spre cameră (de la sud, de sus)
+
+
+def set_camera(deg):
+    global ELEV, VIEW
+    ELEV = math.radians(deg)
+    VIEW = np.array([0, -math.cos(ELEV), math.sin(ELEV)])
 
 WHITE = (244, 246, 248); GLASS = (30, 39, 50); DARK = (28, 30, 34); AC = (222, 227, 233); LAMP = (255, 246, 214)
 
@@ -182,17 +194,74 @@ def crop_sym(imgs):
     return [im.crop(box) for im in imgs]
 
 
+def hull_pt(mask):
+    """Conturul convex al siluetei (pt, față de centrul imaginii; x spre dreapta, y în jos), cel mult ~12 puncte."""
+    a = np.asarray(mask)[..., 3] > 127
+    ys, xs = np.nonzero(a)
+    pts = set()
+    for x, y in zip(xs.tolist(), ys.tolist()):
+        pts.update([(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)])
+    pts = sorted(pts)
+    def cross(o, p, q): return (p[0] - o[0]) * (q[1] - o[1]) - (p[1] - o[1]) * (q[0] - o[0])
+    lower, upper = [], []
+    for p in pts:
+        while len(lower) >= 2 and cross(lower[-2], lower[-1], p) <= 0: lower.pop()
+        lower.append(p)
+    for p in reversed(pts):
+        while len(upper) >= 2 and cross(upper[-2], upper[-1], p) <= 0: upper.pop()
+        upper.append(p)
+    h = lower[:-1] + upper[:-1]
+    # simplificare: scoatem vârfurile care contează cel mai puțin, dar împingem laturile în afară (conturul rămâne
+    # cel puțin cât silueta – pentru ocolire e mai sigur puțin mai mare decât puțin mai mic)
+    def area3(a_, b_, c_): return abs(cross(a_, b_, c_)) / 2
+    while len(h) > 12:
+        k = min(range(len(h)), key=lambda i: area3(h[i - 1], h[i], h[(i + 1) % len(h)]))
+        h.pop(k)
+    w, hh = mask.size
+    cx, cy = w / 2, hh / 2
+    # +0,5 px în afară față de centru (compensează simplificarea)
+    out = []
+    for x, y in h:
+        dx, dy = x - cx, y - cy
+        d = math.hypot(dx, dy) or 1
+        out.append(((dx + 0.5 * dx / d) / 3, (dy + 0.5 * dy / d) / 3))
+    return out
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
-    total = 0
-    for i in range(N):
-        # masca exact cât silueta: harta o desenează ca SDF (prag 75%); lărgită cu 1 px lăsa un contur colorat
-        # vizibil pe harta întunecată (verificat pe previzualizare)
-        b, m = crop_sym(list(render(i * 360 / N)))
-        b.save(OUT / f"bus3d-b-{i:02d}@3x.png", optimize=True)
-        m.save(OUT / f"bus3d-m-{i:02d}@3x.png", optimize=True)
-        total += 2 * b.size[0] * b.size[1] * 4
-    print("ok", OUT, f"memorie decodată ≈ {total / 1e6:.2f} MB")
+    hulls = {}
+    for prefix, deg in SETS:
+        set_camera(deg)
+        total = 0
+        hulls[prefix] = []
+        for i in range(N):
+            # masca exact cât silueta: harta o desenează ca SDF (prag 75%); lărgită cu 1 px lăsa un contur colorat
+            # vizibil pe harta întunecată (verificat pe previzualizare)
+            b, m = crop_sym(list(render(i * 360 / N)))
+            b.save(OUT / f"{prefix}-b-{i:02d}@3x.png", optimize=True)
+            m.save(OUT / f"{prefix}-m-{i:02d}@3x.png", optimize=True)
+            hulls[prefix].append(hull_pt(m))
+            total += 2 * b.size[0] * b.size[1] * 4
+        print("ok", prefix, f"{deg}°", f"memorie decodată ≈ {total / 1e6:.2f} MB")
+    swift = OUT.parent / "Map" / "BusShapes.swift"
+    def arr(hs):
+        return ",\n".join("        [" + ", ".join(f"({x:.1f}, {y:.1f})" for x, y in h) + "]" for h in hs)
+    swift.write_text(f"""// GENERAT de ios/tools/render_bus3d.py – nu edita de mână.
+// Conturul real (poligon convex) al machetei 3D pentru fiecare din cele {N} direcții, în pt la scara 1, față de centrul
+// imaginii (x spre dreapta, y în jos). Ocolirea autobuzelor (Declutter) lucrează cu forma desenată.
+enum BusShapes {{
+    /// Harta plată (2D), camera la 56°.
+    static let flat: [[(Double, Double)]] = [
+{arr(hulls["bus3d"])}
+    ]
+    /// Harta înclinată (modul 3D), camera la 35°.
+    static let tilted: [[(Double, Double)]] = [
+{arr(hulls["bus3dt"])}
+    ]
+}}
+""")
+    print("ok", swift)
 
 
 if __name__ == "__main__":
