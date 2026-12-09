@@ -20,7 +20,16 @@ final class MotionEngine {
         var latencies: [Double] = []
         var lag: Double = 15
         var shapeID: String?
+        // Filtru Kalman pe distanța de-a lungul traseului (stare: poziție s, viteză v; covarianța P)
+        var kT: TimeInterval?
+        var kS: Double = 0, kV: Double = 0
+        var p11: Double = 0, p12: Double = 0, p22: Double = 0
     }
+    /// Parametrii filtrului, aleși pe date reale (9 dec, 27.324 de predicții din ultimele 2 ore, toate liniile):
+    /// zgomotul de accelerație q = 6, zgomotul GPS r = 16 m² (≈ 4 m), frânare cu τ = 30 s, maxim 150 m.
+    /// Eroarea poziției prezise 5–60 s înainte: mediana 32,1 → 28,0 m, p90 119 → 97 m, media 47,5 → 40,4 m
+    /// față de metoda veche (viteza din ultimele două poziții, frânare cu τ = 8 s).
+    private static let kQ = 6.0, kR = 16.0, brakeTau = 30.0
     /// Segmentul de 1 s pe care îl parcurge autobuzul pe ecran.
     private struct Keyframe {
         let shapeID: String?
@@ -45,6 +54,7 @@ final class MotionEngine {
         let sid = shapeID.flatMap { shapes.shapes[$0] != nil ? $0 : nil }
         if tr.shapeID != sid {                                         // altă cursă / alt traseu
             tr.shapeID = sid
+            tr.kT = nil
             tr.fixes = tr.fixes.last.map { [Fix(t: $0.t, lat: $0.lat, lon: $0.lon, along: project(sid, $0.lat, $0.lon, near: nil))] } ?? []
         }
         let t = gpsTime.timeIntervalSince1970
@@ -54,6 +64,7 @@ final class MotionEngine {
         }
         tr.latencies.append(max(0, receivedAt.timeIntervalSince1970 - t)); if tr.latencies.count > 20 { tr.latencies.removeFirst() }
         var along = project(sid, lat, lon, near: tr.fixes.last?.along)
+        if let a = along { kalman(tr, t: t, z: a) }
         if let a = along, let p = tr.fixes.last?.along, a < p, p - a < 300 { along = p }   // zgomot GPS înapoi → pe loc
         tr.fixes.append(Fix(t: t, lat: lat, lon: lon, along: along))
         if tr.fixes.count > 12 { tr.fixes.removeFirst(tr.fixes.count - 12) }
@@ -75,6 +86,33 @@ final class MotionEngine {
         let p = CLLocationCoordinate2D(latitude: lat, longitude: lon)
         guard let pr = shape.project(p, near: near) ?? shape.project(p), pr.dist <= 60 else { return nil }
         return pr.along
+    }
+
+    /// Kalman 1D cu viteză constantă (ca la Uber: „Kalman filtering” peste poziții rare și zgomotoase):
+    /// netezește saltul GPS și dă o viteză mai bună pentru estimarea dintre poziții (dead reckoning).
+    /// Poziție suspectă (inovație > 4σ) → o credem de 10 ori mai puțin, nu o aruncăm.
+    private func kalman(_ tr: Track, t: TimeInterval, z: Double) {
+        let q = Self.kQ, r0 = Self.kR
+        guard let t0 = tr.kT, t - t0 <= 120, abs(z - tr.kS) <= 500 else {
+            tr.kT = t; tr.kS = z; tr.kV = 0; tr.p11 = r0; tr.p12 = 0; tr.p22 = 25
+            return
+        }
+        let dt = t - t0
+        guard dt >= 0.5 else { return }
+        tr.kS += tr.kV * dt
+        tr.p11 += dt * 2 * tr.p12 + dt * dt * tr.p22 + q * dt * dt * dt / 3
+        tr.p12 += dt * tr.p22 + q * dt * dt / 2
+        tr.p22 += q * dt
+        let y = z - tr.kS
+        var sS = tr.p11 + r0
+        if abs(y) > 4 * sqrt(sS) { sS = tr.p11 + r0 * 10 }
+        let k1 = tr.p11 / sS, k2 = tr.p12 / sS
+        tr.kS += k1 * y
+        tr.kV = min(20, max(-2, tr.kV + k2 * y))
+        tr.p22 -= k2 * tr.p12
+        tr.p12 *= (1 - k1)
+        tr.p11 *= (1 - k1)
+        tr.kT = t
     }
 
     // MARK: - O dată pe secundă
@@ -138,10 +176,17 @@ final class MotionEngine {
         let fx = tr.fixes
         guard let last = fx.last, let la = last.along else { return nil }
         if t >= last.t {
+            let dt = min(t - last.t, 60)
+            // viteza și poziția din filtrul Kalman (măsurat mai bun pe date reale, vezi sus); pornim din poziția reală
+            // și alunecăm în 3 s spre cea filtrată, ca să nu sară; frânare lină, cel mult 150 m fără poziție nouă
+            if let kt = tr.kT, abs(kt - last.t) < 0.5 {
+                let v = max(0, tr.kV)
+                let base = la + (max(la, tr.kS) - la) * min(1, dt / 3)    // niciodată înapoi
+                return base + min(150, v * Self.brakeTau * (1 - exp(-dt / Self.brakeTau)))
+            }
             guard let prev = fx.dropLast().last(where: { $0.along != nil }), let pa = prev.along, last.t > prev.t else { return la }
-            let v = max(0, min(15, (la - pa) / (last.t - prev.t)))   // viteza din ultimele două poziții (m/s)
-            let dt = min(t - last.t, 30)
-            return la + min(150, v * 8 * (1 - exp(-dt / 8)))         // continuă și oprește lin
+            let v = max(0, min(15, (la - pa) / (last.t - prev.t)))   // rezervă: viteza din ultimele două poziții (m/s)
+            return la + min(150, v * Self.brakeTau * (1 - exp(-min(dt, 30) / Self.brakeTau)))
         }
         guard let i = fx.lastIndex(where: { $0.t <= t }) else { return fx.first?.along }
         let a = fx[i], b = fx[i + 1]

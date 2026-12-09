@@ -139,7 +139,10 @@ struct StopPanelContent: View {
                 .foregroundStyle(live ? Color.green : a.source == "neconfirmat" ? Color.secondary : Color.primary)
         }
         .padding(.vertical, 9)
+        .frame(minHeight: 44)
         .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)                   // VoiceOver: un rând = o sosire
+        .accessibilityHint(live ? "Urmărește autobuzul până la această stație" : "")
     }
 
     /// Sosire live → harta urmărește autobuzul până la stația asta (traseul rămas, minutele în dreptul stației).

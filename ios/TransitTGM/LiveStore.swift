@@ -43,6 +43,8 @@ final class LiveStore {
         let s = ShapeStore(); shapes = s; motion = MotionEngine(shapes: s)
         realtime.onPosition = { [weak self] p in self?.ingest(p) }
         realtime.onStatus = { [weak self] live in self?.isPushLive = live }
+        // rețeaua a revenit → lista completă imediat (nu așteptăm următoarea reîncărcare)
+        realtime.onNetworkBack = { [weak self] in Task { await self?.refresh() } }
     }
 
     @ObservationIgnored private var task: Task<Void, Never>?
@@ -92,9 +94,13 @@ final class LiveStore {
         return Date().timeIntervalSince(t)
     }
 
+    /// Doar coloanele folosite (ca la Uber: mesaje cât mai mici – contează la date mobile și baterie).
+    private static let columns = "vehicle_id,route_id,route_short_name,route_color,route_text_color,shape_id,direction_id,"
+        + "headsign,lat,lon,speed,bearing,gps_ts,delay_s,at_terminus,departs_at,departs_headsign"
+
     @MainActor
     func refresh() async {
-        var req = URLRequest(url: Config.supabaseURL.appending(path: "rest/v1/vehicles_live").appending(queryItems: [.init(name: "select", value: "*")]))
+        var req = URLRequest(url: Config.supabaseURL.appending(path: "rest/v1/vehicles_live").appending(queryItems: [.init(name: "select", value: Self.columns)]))
         req.setValue(Config.supabaseKey, forHTTPHeaderField: "apikey")
         req.setValue("Bearer \(Config.supabaseKey)", forHTTPHeaderField: "Authorization")
         req.timeoutInterval = 8

@@ -89,6 +89,8 @@ final class AppState {
     var followStop: FollowStop?
     /// Cât mai are autobuzul urmărit până la stația ta (m, rotunjit la 10 m) – îl calculează harta o dată pe secundă.
     var followRemaining: Int?
+    /// Centrul hărții și raza vizibilă (m) – pentru lista accesibilă „Stații pe hartă” (nu redesenează nimic).
+    @ObservationIgnored var mapCenter: (lat: Double, lon: Double, radius: Double)?
     /// Doar o linie pe hartă (din căutare): un singur sens (Tur/Retur) – traseul, stațiile ca puncte, autobuzele lui.
     private(set) var lineFilter: RouteInfo?
     private(set) var linePatterns: [RoutePattern] = []

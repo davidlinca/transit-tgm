@@ -1,5 +1,6 @@
 import SwiftUI
 import MapLibre
+import CoreLocation
 
 /// Stilul hărții ales din butonul de straturi.
 /// Implicit: stilul propriu Transit TGM (luminos / întunecat după telefon), din aplicație; „Detaliat” = Liberty
@@ -40,17 +41,17 @@ struct MapScreen: View {
     @AppStorage("showIdle") private var showIdle = false
     @State private var is3D = false
     @State private var locateTick = 0
-    @State private var panelHeight: CGFloat = 60
     @State private var showSearch = false
     @State private var showSettings = false
+    @State private var showStopList = false
     @State private var detent: PanelDetent = .small
     @State private var panelVisible: CGFloat = 0
 
     private var style: MapStyleChoice { MapStyleChoice(rawValue: styleRaw) ?? .auto }
 
-    /// Ce arată panoul glisant: stația aleasă, altfel linia aleasă; autobuzul selectat are cardul lui (fără panou).
+    /// Ce arată panoul glisant: autobuzul selectat (stațiile lui următoare), altfel stația aleasă, altfel linia aleasă.
     private var panelKind: String? {
-        if app.selectedVehicleID != nil { return nil }
+        if let v = app.selectedVehicleID { return "bus:" + v }
         if let s = app.selectedStop { return "stop:" + s.platform_id }
         if let r = app.lineFilter { return "line:" + r.route_id }
         return nil
@@ -62,12 +63,29 @@ struct MapScreen: View {
             TransitMapView(styleURL: style.url(dark: scheme == .dark), fallbackURL: style.fallback(dark: scheme == .dark),
                            darkMap: style.isDark(scheme == .dark),
                            showStops: showStops, showIdle: showIdle, is3D: is3D && energy.mode != .economy, locateTick: locateTick,
-                           bottomInset: panelKind != nil ? panelVisible : panelHeight, energy: energy.mode)
+                           bottomInset: panelKind != nil ? panelVisible : 16, energy: energy.mode)
                 .ignoresSafeArea()
 
             VStack(spacing: 10) {
                 topBar
-                HStack { StatusPill(count: liveCount, error: live.error, push: live.isPushLive, economy: energy.mode == .economy); Spacer() }
+                HStack(spacing: 8) {
+                    StatusPill(count: liveCount, error: live.error, push: live.isPushLive, economy: energy.mode == .economy)
+                    // accesibilitate (10 dec): stațiile din zona hărții ca listă – merge cu VoiceOver și când pinii sunt înghesuiți
+                    Button { showStopList = true } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "mappin.and.ellipse").font(.system(size: 12, weight: .semibold))
+                            Text("Stații pe hartă").font(.onest(size: 12, .medium))
+                        }
+                        .foregroundStyle(Color.mapInk)
+                        .padding(.horizontal, 10).frame(height: 27)
+                        .background(Capsule().fill(Color.mapSurface).mapShadow())
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .frame(minHeight: 44)
+                    .accessibilityLabel("Lista stațiilor din zona hărții")
+                    Spacer()
+                }
                     .padding(.top, 6)                    // 16 pt sub căutare, ca în design
                 Spacer()
                 // butoanele hărții: jos-dreapta, deasupra panoului (ascunse când panoul e tras sus)
@@ -76,10 +94,6 @@ struct MapScreen: View {
                         .padding(.bottom, panelKind != nil ? panelVisible + 2 : 6)
                         .transition(.opacity)
                 }
-                if panelKind == nil {
-                    bottomPanel
-                        .background(GeometryReader { g in Color.clear.preference(key: PanelHeight.self, value: g.size.height) })
-                }
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 8)
@@ -87,8 +101,11 @@ struct MapScreen: View {
 
             if let kind = panelKind {
                 BottomPanel(detent: $detent, visibleHeight: $panelVisible,
-                            smallHeight: kind.hasPrefix("stop:") ? 240 : 190) {
-                    if let p = app.selectedStop {
+                            smallHeight: kind.hasPrefix("stop:") ? 240 : kind.hasPrefix("bus:") ? 150 : 190) {
+                    if let v = app.selectedVehicleID {
+                        VehiclePanelContent(vehicleID: v, compact: detent == .small)
+                            .id(v)
+                    } else if let p = app.selectedStop {
                         StopPanelContent(platform: p, compact: detent == .small) { app.selectedStop = nil }
                             .id(p.platform_id)
                     } else if let r = app.lineFilter {
@@ -104,11 +121,11 @@ struct MapScreen: View {
         }
         .animation(.spring(duration: 0.35), value: panelKind)
         .onChange(of: panelKind) { _, _ in detent = .small }
-        .onPreferenceChange(PanelHeight.self) { panelHeight = $0 + 16 }
         .sensoryFeedback(.selection, trigger: app.selectedVehicleID)
         .sensoryFeedback(.selection, trigger: app.selectedStop)
         .sheet(isPresented: $showSearch) { SearchSheet() }
         .sheet(isPresented: $showSettings) { SettingsSheet() }
+        .sheet(isPresented: $showStopList) { StopListSheet() }
         // minutele până la stația ta (autobuzul urmărit): reîncărcate la 12 s (24 s în Economie)
         .task(id: followKey) { await refreshFollowETA() }
     }
@@ -174,14 +191,15 @@ struct MapScreen: View {
     // 3D, straturi, locația mea – cercuri separate, jos-dreapta (ca în design).
     private var mapButtons: some View {
         VStack(spacing: 16) {
-            Button { is3D.toggle() } label: {
-                Text(is3D && energy.mode != .economy ? "2D" : "3D").font(.onest(size: 17, .bold))
-                    .frame(width: 54, height: 54)
+            if energy.mode != .economy {                  // Economie: fără 3D (butonul nu apare)
+                Button { is3D.toggle() } label: {
+                    Text(is3D ? "2D" : "3D").font(.onest(size: 17, .bold))
+                        .frame(width: 54, height: 54)
+                }
+                .buttonStyle(MapCircleStyle(size: 54))
+                .accessibilityLabel(is3D ? "Hartă 2D" : "Hartă 3D")
+                .transition(.scale.combined(with: .opacity))
             }
-            .buttonStyle(MapCircleStyle(size: 54))
-            .disabled(energy.mode == .economy)            // Economie: doar 2D, fără clădiri
-            .opacity(energy.mode == .economy ? 0.45 : 1)
-            .accessibilityLabel(energy.mode == .economy ? "3D oprit în modul Economie" : is3D ? "Hartă 2D" : "Hartă 3D")
 
             Menu {
                 Picker("Stil hartă", selection: $styleRaw) {
@@ -211,15 +229,6 @@ struct MapScreen: View {
         }
     }
 
-    private var bottomPanel: some View {
-        @Bindable var app = app
-        return VStack(spacing: 10) {
-            if let id = app.selectedVehicleID, let v = live.vehicles[id] {
-                VehicleCard(vehicle: v, following: $app.following) { app.clearVehicle() }
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-        }
-    }
 
     private var liveCount: Int {
         guard let r = app.lineFilter else { return live.vehicles.values.filter { $0.route_id != nil }.count }
@@ -228,10 +237,6 @@ struct MapScreen: View {
     }
 }
 
-private struct PanelHeight: PreferenceKey {
-    static let defaultValue: CGFloat = 60
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
-}
 
 private struct StatusPill: View {
     let count: Int
@@ -269,72 +274,17 @@ private struct LiveDot: View {
         }
         .frame(width: 11, height: 11)
         .onAppear {
+            // audit 9 dec: la revenirea pe hartă animația repornește (înainte rămânea oprită)
+            pulse = false
             guard !reduceMotion else { return }
-            withAnimation(.easeOut(duration: 1.6).repeatForever(autoreverses: false)) { pulse = true }
+            DispatchQueue.main.async {
+                withAnimation(.easeOut(duration: 1.6).repeatForever(autoreverses: false)) { pulse = true }
+            }
         }
         .accessibilityHidden(true)
     }
 }
 
-private struct VehicleCard: View {
-    let vehicle: Vehicle
-    @Binding var following: Bool
-    let onClose: () -> Void
-    @Environment(AppState.self) private var app
-    var body: some View {
-        HStack(spacing: 12) {
-            RouteBadge(label: vehicle.label, color: vehicle.route_color, text: vehicle.route_text_color, size: .large)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.onest(.headline)).lineLimit(1)
-                if let fs = app.followStop {
-                    // ca la Uber: cât mai are până la stația ta (minutele: server; „acum” / „în stație”: GPS)
-                    TimelineView(.periodic(from: .now, by: 10)) { ctx in
-                        HStack(spacing: 6) {
-                            Text(arrivalText(fs, now: ctx.date)).font(.onest(.subheadline, .semibold))
-                                .foregroundStyle(fs.source == "gps" ? Color.green : Color.primary).lineLimit(1)
-                            if let s = fs.source { SourceTag(source: s) }
-                        }
-                    }
-                } else {
-                    Text(subtitle).font(.onest(.subheadline)).foregroundStyle(.secondary).lineLimit(1)
-                }
-            }
-            Spacer(minLength: 0)
-            Button { following.toggle() } label: {
-                Image(systemName: following ? "location.north.circle.fill" : "location.north.circle")
-                    .font(.onest(.title2)).frame(width: 40, height: 40)
-            }
-            .buttonStyle(.plain).foregroundStyle(Color.brand)
-            .accessibilityLabel(following ? "Nu mai urmări" : "Urmărește autobuzul")
-            Button(action: onClose) { Image(systemName: "xmark").font(.onest(.subheadline, .bold)).frame(width: 32, height: 32) }
-                .buttonStyle(.plain).background(.thinMaterial, in: Circle()).accessibilityLabel("Închide")
-        }
-        .padding(14)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-    }
-    private func arrivalText(_ fs: AppState.FollowStop, now: Date) -> String {
-        guard let at = fs.arrival else { return "spre \(fs.platform.name)" }
-        let t = Catch.etaText(Departure(arrival_at: at, source: fs.source ?? "orar", vehicle_id: vehicle.vehicle_id,
-                                        trip_id: nil, bus_m: app.followRemaining, delay_s: nil), now: now)
-        switch t.big {
-        case "în stație": return "În stația \(fs.platform.name)"
-        case "acum": return "Ajunge acum în \(fs.platform.name)"
-        default: return t.small == nil ? "La \(fs.platform.name) la \(t.big)" : "La \(fs.platform.name) în \(t.big) \(t.small!)"
-        }
-    }
-    private var title: String {
-        if vehicle.route_id == nil { return "Fără linie (garaj sau tranzit)" }
-        if vehicle.departs_at != nil, let h = vehicle.departs_headsign { return "spre \(h)" }
-        return vehicle.headsign.map { "spre \($0)" } ?? vehicle.vehicle_id
-    }
-    private var subtitle: String {
-        if let d = vehicle.departs_at { return "La capăt · pleacă la \(d.formatted(date: .omitted, time: .shortened))" }
-        if vehicle.at_terminus == true { return "La capăt de linie" }
-        guard let s = vehicle.delay_s else { return vehicle.vehicle_id }
-        let m = Int((Double(s) / 60).rounded())
-        return m >= 1 ? "+\(m) min întârziere" : m <= -1 ? "\(-m) min mai devreme" : "la timp"
-    }
-}
 
 // MARK: - Harta (MapLibre Native)
 // Principii Uber/Bolt/Gojek (vezi claude/transit-tgm-ios-principii.md):
@@ -480,6 +430,80 @@ enum BusSprite {
         }
     }
 
+    // MARK: Stațiile (ca în aplicația TfL din Londra): ținte mari, ușor de apăsat
+    private static func busGlyph(_ size: CGFloat, _ color: UIColor) -> UIImage? {
+        UIImage(systemName: "bus.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: .bold))?
+            .withTintColor(color, renderingMode: .alwaysOriginal)
+    }
+    /// Stația pe hartă (10 dec, după „greu de văzut”): disc PLIN cu contrast mare – negru cu autobuz alb pe harta
+    /// deschisă, alb cu autobuz negru pe cea întunecată –, inel alb/negru în jur și umbră; 36 pt la zoom mare.
+    static func stopPin(dark: Bool) -> UIImage {
+        let fill = dark ? UIColor.white : UIColor(hex: "#111111")!
+        let ring = dark ? UIColor(hex: "#111111")! : UIColor.white
+        return UIGraphicsImageRenderer(size: CGSize(width: 36, height: 36)).image { ctx in
+            let cg = ctx.cgContext
+            let r = CGRect(x: 3, y: 3, width: 30, height: 30)
+            cg.saveGState()
+            cg.setShadow(offset: CGSize(width: 0, height: 1), blur: 3, color: UIColor.black.withAlphaComponent(0.35).cgColor)
+            ring.setFill(); UIBezierPath(ovalIn: r).fill()
+            cg.restoreGState()
+            fill.setFill(); UIBezierPath(ovalIn: r.insetBy(dx: 2.5, dy: 2.5)).fill()
+            if let g = busGlyph(13, ring) { g.draw(in: CGRect(x: 18 - g.size.width / 2, y: 18 - g.size.height / 2, width: g.size.width, height: g.size.height)) }
+        }
+    }
+    /// Stația aleasă: pin înalt (capsulă cu autobuzul sus și un punct jos), ancorat jos – ca în Londra; 44 × 64 pt.
+    static func stopPinSelected(dark: Bool) -> UIImage {
+        let ink = dark ? UIColor.white : UIColor(hex: "#111111")!
+        let fill = dark ? UIColor(hex: "#26282B")! : UIColor.white
+        return UIGraphicsImageRenderer(size: CGSize(width: 44, height: 64)).image { ctx in
+            let cg = ctx.cgContext
+            let cap = CGRect(x: 6, y: 3, width: 32, height: 54)
+            cg.saveGState()
+            cg.setShadow(offset: CGSize(width: 0, height: 2), blur: 5, color: UIColor.black.withAlphaComponent(0.4).cgColor)
+            fill.setFill(); UIBezierPath(roundedRect: cap, cornerRadius: 16).fill()
+            cg.restoreGState()
+            ink.setStroke(); let o = UIBezierPath(roundedRect: cap.insetBy(dx: 1.25, dy: 1.25), cornerRadius: 15); o.lineWidth = 2.5; o.stroke()
+            if let g = busGlyph(15, UIColor(Color.mapAccent)) { g.draw(in: CGRect(x: 22 - g.size.width / 2, y: 19 - g.size.height / 2, width: g.size.width, height: g.size.height)) }
+            ink.setFill(); UIBezierPath(ovalIn: CGRect(x: 17, y: 37, width: 10, height: 10)).fill()
+        }
+    }
+    /// Bula mică deasupra autobuzului ales: „actualizat acum 8 s” (cât de proaspătă e poziția).
+    static func bubble(_ text: String, dark: Bool) -> UIImage {
+        let bg = dark ? UIColor.white : UIColor(hex: "#111111")!
+        let fg = dark ? UIColor(hex: "#111111")! : UIColor.white
+        let f = UIFont.onest(12, .medium)
+        let sz = (text as NSString).size(withAttributes: [.font: f])
+        let pill = CGRect(x: 3, y: 2, width: ceil(sz.width) + 20, height: 24)
+        return UIGraphicsImageRenderer(size: CGSize(width: pill.width + 6, height: 34)).image { ctx in
+            let shape = UIBezierPath(roundedRect: pill, cornerRadius: 12)
+            let tip = UIBezierPath()
+            tip.move(to: CGPoint(x: pill.midX - 5, y: pill.maxY - 1)); tip.addLine(to: CGPoint(x: pill.midX, y: pill.maxY + 6))
+            tip.addLine(to: CGPoint(x: pill.midX + 5, y: pill.maxY - 1)); tip.close()
+            shape.append(tip)
+            ctx.cgContext.saveGState()
+            ctx.cgContext.setShadow(offset: CGSize(width: 0, height: 1), blur: 3, color: UIColor.black.withAlphaComponent(0.25).cgColor)
+            bg.setFill(); shape.fill()
+            ctx.cgContext.restoreGState()
+            (text as NSString).draw(at: CGPoint(x: pill.minX + 10, y: pill.midY - sz.height / 2), withAttributes: [.font: f, .foregroundColor: fg])
+        }
+    }
+
+    // MARK: Macheta 3D (doar în modul 3D, de aproape): conturul autobuzului la poziția și direcția lui
+    /// Un dreptunghi cu colțurile din față teșite, în metri (lungime × lățime), centrat la `offset` m în față.
+    static func footprint(_ c: CLLocationCoordinate2D, bearing: Double, length: Double, width: Double,
+                          chamfer: Double, offset: Double = 0) -> [CLLocationCoordinate2D] {
+        let b = bearing * .pi / 180, cb = cos(b), sb = sin(b)
+        let hl = length / 2, hw = width / 2
+        let local: [(Double, Double)] = [(-hw, -hl), (hw, -hl), (hw, hl - chamfer), (hw - chamfer, hl),
+                                         (-hw + chamfer, hl), (-hw, hl - chamfer), (-hw, -hl)]
+        let mLat = 111_320.0, mLon = 111_320.0 * cos(c.latitude * .pi / 180)
+        return local.map { x, y0 in
+            let y = y0 + offset
+            let east = x * cb + y * sb, north = -x * sb + y * cb
+            return CLLocationCoordinate2D(latitude: c.latitude + north / mLat, longitude: c.longitude + east / mLon)
+        }
+    }
+
     private static func mix(_ a: UIColor, _ b: UIColor, _ k: CGFloat) -> UIColor {
         var r1: CGFloat = 0, g1: CGFloat = 0, b1: CGFloat = 0, a1: CGFloat = 0
         var r2: CGFloat = 0, g2: CGFloat = 0, b2: CGFloat = 0, a2: CGFloat = 0
@@ -535,6 +559,7 @@ struct TransitMapView: UIViewRepresentable {
         c.set3D(is3D)
         c.setLine(app.lineFilter, pattern: app.currentPattern, platforms: catalog.platforms, shapes: live.shapes)
         c.focusStop(app.selectedStop)
+        c.showSelectedStop(app.selectedStop)
         c.cameraFollow(app.following ? app.selectedVehicleID : nil)
     }
 
@@ -623,50 +648,11 @@ struct TransitMapView: UIViewRepresentable {
             // Stațiile sensului ales: puncte pe traseu (capetele mai mari), cu nume
             let lsSrc = MLNShapeSource(identifier: "line-stops", shape: nil, options: nil)
             style.addSource(lsSrc)
-            for (id, end) in [("line-stop-dot", false), ("line-stop-end", true)] {    // capetele de linie: puncte mai mari
-                let d = MLNCircleStyleLayer(identifier: id, source: lsSrc)
-                d.predicate = NSPredicate(format: end ? "end == YES" : "end == NO")
-                d.circleRadius = end ? zoom([11: 5, 16: 8]) : zoom([11: 3, 16: 5.5])
-                d.circleColor = NSExpression(forConstantValue: darkMap ? UIColor(white: 0.12, alpha: 1) : UIColor.white)
-                d.circleStrokeColor = NSExpression(format: "CAST(color, 'UIColor')")
-                d.circleStrokeWidth = zoom([11: 2, 16: 3])
-                d.circlePitchAlignment = NSExpression(forConstantValue: "map")
-                style.addLayer(d)
-            }
-            let lsName = MLNSymbolStyleLayer(identifier: "line-stop-name", source: lsSrc)
-            lsName.text = NSExpression(forKeyPath: "name")
-            lsName.textFontNames = NSExpression(forConstantValue: ["Noto Sans Regular"])
-            lsName.textFontSize = zoom([13: 10, 16: 12])
-            lsName.textAnchor = NSExpression(forConstantValue: "left")
-            lsName.textOffset = NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: 0.9, dy: 0)))
-            lsName.textColor = NSExpression(forConstantValue: darkMap ? UIColor(white: 0.9, alpha: 1) : UIColor(white: 0.2, alpha: 1))
-            lsName.textHaloColor = NSExpression(forConstantValue: darkMap ? UIColor.black : UIColor.white)
-            lsName.textHaloWidth = NSExpression(forConstantValue: 1.5)
-            lsName.minimumZoomLevel = 13.5
-            style.addLayer(lsName)
+            // (straturile stațiilor liniei vin deasupra autobuzelor, mai jos)
 
-            // Stațiile (de aproape)
+            // Stațiile (de aproape) – straturile lor vin DEASUPRA autobuzelor, mai jos
             let stopSrc = MLNShapeSource(identifier: "stops", shape: nil, options: nil)
             style.addSource(stopSrc)
-            let dot = MLNCircleStyleLayer(identifier: "stop-dot", source: stopSrc)
-            dot.circleRadius = zoom([14: 3.5, 17: 6])
-            dot.circleColor = NSExpression(forConstantValue: darkMap ? UIColor(white: 0.15, alpha: 1) : UIColor.white)
-            dot.circleStrokeColor = NSExpression(forConstantValue: UIColor(Color.brand))
-            dot.circleStrokeWidth = zoom([14: 1.5, 17: 2.5])
-            dot.minimumZoomLevel = 14
-            style.addLayer(dot)
-            let stopName = MLNSymbolStyleLayer(identifier: "stop-name", source: stopSrc)
-            stopName.text = NSExpression(forKeyPath: "name")
-            stopName.textFontNames = NSExpression(forConstantValue: ["Noto Sans Regular"])
-            stopName.textFontSize = NSExpression(forConstantValue: 11)
-            stopName.textOffset = NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: 0, dy: 1.2)))
-            stopName.textAnchor = NSExpression(forConstantValue: "top")
-            stopName.textColor = NSExpression(forConstantValue: darkMap ? UIColor(white: 0.85, alpha: 1) : UIColor(white: 0.25, alpha: 1))
-            stopName.textHaloColor = NSExpression(forConstantValue: darkMap ? UIColor.black : UIColor.white)
-            stopName.textHaloWidth = NSExpression(forConstantValue: 1.5)
-            stopName.minimumZoomLevel = 16
-            style.addLayer(stopName)
-
             // Urmărirea până la stația ta (ca la Uber): tot traseul autobuzului, estompat; bucata rămasă până la
             // stația ta, plină, cu contur; stația ta ca punct mare. Bula cu minutele vine deasupra autobuzelor.
             let followRoute = MLNShapeSource(identifier: "follow-route", shape: nil, options: nil)
@@ -699,6 +685,23 @@ struct TransitMapView: UIViewRepresentable {
             fd.circlePitchAlignment = NSExpression(forConstantValue: "map")
             style.addLayer(fd)
 
+            // Macheta 3D a autobuzelor (doar în modul 3D, de aproape): caroseria în culoarea liniei, o bandă de
+            // geamuri închise, acoperișul și aparatele de aer condiționat. Lumina hărții umbrește singură pereții.
+            let b3 = MLNShapeSource(identifier: "bus3d", shape: nil, options: nil)
+            style.addSource(b3)
+            for part in ["body", "glass", "roof", "ac"] {
+                let l = MLNFillExtrusionStyleLayer(identifier: "bus3d-" + part, source: b3)
+                l.predicate = NSPredicate(format: "part == %@", part)
+                switch part {
+                case "glass": l.fillExtrusionColor = NSExpression(forConstantValue: darkMap ? UIColor(hex: "#0A0E13")! : UIColor(hex: "#1B232C")!)
+                case "ac": l.fillExtrusionColor = NSExpression(forConstantValue: UIColor(hex: "#E6E9ED")!)
+                default: l.fillExtrusionColor = NSExpression(format: "CAST(color, 'UIColor')")
+                }
+                l.fillExtrusionBase = NSExpression(forKeyPath: "base")
+                l.fillExtrusionHeight = NSExpression(forKeyPath: "top")
+                style.addLayer(l)
+            }
+
             // Autobuzele
             let src = MLNShapeSource(identifier: "buses", shape: nil, options: nil)
             style.addSource(src)
@@ -722,6 +725,51 @@ struct TransitMapView: UIViewRepresentable {
             icon.iconAllowsOverlap = NSExpression(forConstantValue: true)
             icon.iconIgnoresPlacement = NSExpression(forConstantValue: true)
             style.addLayer(icon)
+            // Stațiile DEASUPRA machetelor (10 dec): un autobuz oprit în stație nu mai acoperă stația, iar pinul se vede
+            // și se apasă ușor. Pin plin cu contrast mare, vizibil de la zoom 13 (mic) până la 36 pt de aproape.
+            style.setImage(BusSprite.stopPin(dark: darkMap), forName: "stop-pin")
+            style.setImage(BusSprite.stopPinSelected(dark: darkMap), forName: "stop-pin-selected")
+            let dot = MLNSymbolStyleLayer(identifier: "stop-pin", source: stopSrc)
+            dot.iconImageName = NSExpression(forConstantValue: "stop-pin")
+            dot.iconScale = zoom([13: 0.36, 14: 0.5, 15.5: 0.75, 17: 0.95, 19: 1.1])
+            dot.iconAllowsOverlap = NSExpression(forConstantValue: true)
+            dot.iconIgnoresPlacement = NSExpression(forConstantValue: true)
+            dot.iconPitchAlignment = NSExpression(forConstantValue: "viewport")
+            dot.minimumZoomLevel = 13
+            style.addLayer(dot)
+            let stopName = MLNSymbolStyleLayer(identifier: "stop-name", source: stopSrc)
+            stopName.text = NSExpression(forKeyPath: "name")
+            stopName.textFontNames = NSExpression(forConstantValue: ["Noto Sans Bold"])
+            stopName.textFontSize = zoom([15.5: 11.5, 18: 13.5])
+            stopName.textOffset = NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: 0, dy: 1.6)))
+            stopName.textAnchor = NSExpression(forConstantValue: "top")
+            stopName.textColor = NSExpression(forConstantValue: darkMap ? UIColor.white : UIColor(hex: "#111111")!)
+            stopName.textHaloColor = NSExpression(forConstantValue: darkMap ? UIColor.black : UIColor.white)
+            stopName.textHaloWidth = NSExpression(forConstantValue: 2)
+            stopName.minimumZoomLevel = 15.5
+            style.addLayer(stopName)
+            // Stațiile liniei alese, tot deasupra autobuzelor
+            for (id, end) in [("line-stop-dot", false), ("line-stop-end", true)] {    // capetele de linie: puncte mai mari
+                let d = MLNCircleStyleLayer(identifier: id, source: lsSrc)
+                d.predicate = NSPredicate(format: end ? "end == YES" : "end == NO")
+                d.circleRadius = end ? zoom([11: 6, 16: 10]) : zoom([11: 4, 16: 7.5])     // mai mari: ușor de apăsat
+                d.circleColor = NSExpression(forConstantValue: darkMap ? UIColor(white: 0.12, alpha: 1) : UIColor.white)
+                d.circleStrokeColor = NSExpression(format: "CAST(color, 'UIColor')")
+                d.circleStrokeWidth = zoom([11: 2, 16: 3])
+                d.circlePitchAlignment = NSExpression(forConstantValue: "map")
+                style.addLayer(d)
+            }
+            let lsName = MLNSymbolStyleLayer(identifier: "line-stop-name", source: lsSrc)
+            lsName.text = NSExpression(forKeyPath: "name")
+            lsName.textFontNames = NSExpression(forConstantValue: ["Noto Sans Regular"])
+            lsName.textFontSize = zoom([14: 11, 17: 13])
+            lsName.textAnchor = NSExpression(forConstantValue: "left")
+            lsName.textOffset = NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: 0.9, dy: 0)))
+            lsName.textColor = NSExpression(forConstantValue: darkMap ? UIColor(white: 0.9, alpha: 1) : UIColor(white: 0.2, alpha: 1))
+            lsName.textHaloColor = NSExpression(forConstantValue: darkMap ? UIColor.black : UIColor.white)
+            lsName.textHaloWidth = NSExpression(forConstantValue: 1.5)
+            lsName.minimumZoomLevel = 14
+            style.addLayer(lsName)
             // Numărul liniei: insignă desenată o dată ca imagine (nu text) – textul se re-așează la fiecare
             // mutare și costă mult procesor; o imagine doar se mută.
             let badge = MLNSymbolStyleLayer(identifier: "bus-badge", source: src)
@@ -735,6 +783,25 @@ struct TransitMapView: UIViewRepresentable {
             badge.iconIgnoresPlacement = NSExpression(forConstantValue: true)
             badge.minimumZoomLevel = 13          // de departe doar autobuzele, fără zeci de insigne
             style.addLayer(badge)
+            let upd = MLNSymbolStyleLayer(identifier: "bus-updated", source: src)
+            upd.iconImageName = NSExpression(forKeyPath: "upd")
+            upd.iconAnchor = NSExpression(forConstantValue: "bottom")
+            upd.iconOffset = NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: 0, dy: -40)))
+            upd.iconAllowsOverlap = NSExpression(forConstantValue: true)
+            upd.iconIgnoresPlacement = NSExpression(forConstantValue: true)
+            upd.iconRotationAlignment = NSExpression(forConstantValue: "viewport")
+            upd.iconPitchAlignment = NSExpression(forConstantValue: "viewport")
+            style.addLayer(upd)
+            let selSrc = MLNShapeSource(identifier: "sel-stop", shape: nil, options: nil)
+            style.addSource(selSrc)
+            let selPin = MLNSymbolStyleLayer(identifier: "sel-stop-pin", source: selSrc)
+            selPin.iconImageName = NSExpression(forConstantValue: "stop-pin-selected")
+            selPin.iconAnchor = NSExpression(forConstantValue: "bottom")
+            selPin.iconOffset = NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: 0, dy: 4)))
+            selPin.iconAllowsOverlap = NSExpression(forConstantValue: true)
+            selPin.iconIgnoresPlacement = NSExpression(forConstantValue: true)
+            selPin.iconPitchAlignment = NSExpression(forConstantValue: "viewport")
+            style.addLayer(selPin)
             let eta = MLNSymbolStyleLayer(identifier: "follow-eta", source: fStop)
             eta.iconImageName = NSExpression(forKeyPath: "eta")
             eta.iconAnchor = NSExpression(forConstantValue: "bottom")
@@ -750,6 +817,7 @@ struct TransitMapView: UIViewRepresentable {
             lineKey = "#"; setLine(app.lineFilter, pattern: app.currentPattern, platforms: linePlatforms, shapes: live.shapes, refit: false)
             if threeD { threeD = false; set3D(true) }
             followDrawn = nil; followRouteKey = nil
+            let shownStop = selStop; selStop = nil; showSelectedStop(shownStop)
             startLoops()
         }
 
@@ -819,7 +887,7 @@ struct TransitMapView: UIViewRepresentable {
             if on, style.layer(withIdentifier: "3d-buildings") == nil, let omt = style.source(withIdentifier: "openmaptiles") {
                 let b = MLNFillExtrusionStyleLayer(identifier: "3d-buildings", source: omt)
                 b.sourceLayerIdentifier = "building"
-                b.fillExtrusionColor = NSExpression(forConstantValue: darkMap ? UIColor(white: 0.22, alpha: 1) : UIColor(white: 0.86, alpha: 1))
+                b.fillExtrusionColor = NSExpression(forConstantValue: darkMap ? UIColor(white: 0.2, alpha: 1) : UIColor(white: 0.88, alpha: 1))
                 b.fillExtrusionHeight = NSExpression(forKeyPath: "render_height")
                 b.fillExtrusionBase = NSExpression(forKeyPath: "render_min_height")
                 b.fillExtrusionOpacity = NSExpression(forConstantValue: 0.75)
@@ -830,6 +898,19 @@ struct TransitMapView: UIViewRepresentable {
             let cam = map.camera
             cam.pitch = on ? 55 : 0
             map.setCamera(cam, withDuration: 0.5, animationTimingFunction: CAMediaTimingFunction(name: .easeInEaseOut))
+        }
+
+        /// Pinul înalt pe stația aleasă (ca în Londra), ca să vezi clar ce ai apăsat.
+        private var selStop: Platform?
+        func showSelectedStop(_ p: Platform?) {
+            guard p?.platform_id != selStop?.platform_id || (p == nil) != (selStop == nil) else { return }
+            selStop = p
+            guard let src = map?.style?.source(withIdentifier: "sel-stop") as? MLNShapeSource else { return }
+            if let p {
+                let f = MLNPointFeature(); f.coordinate = .init(latitude: p.lat, longitude: p.lon)
+                f.attributes = ["id": p.platform_id]
+                src.shape = f
+            } else { src.shape = nil }
         }
 
         func focusStop(_ p: Platform?) {
@@ -880,7 +961,9 @@ struct TransitMapView: UIViewRepresentable {
         @objc private func updateFrameRate() {
             DispatchQueue.main.async { [weak self] in
                 guard let self, let link = self.link else { return }
-                let fps = self.energy.busFPS(zoom: self.map?.zoomLevel ?? 14)
+                let z = self.map?.zoomLevel ?? 14
+                var fps = self.energy.busFPS(zoom: z)
+                if self.threeD, z >= 15.5 { fps = min(fps, self.energy == .fluid ? 20 : 10) }   // macheta 3D costă mai mult
                 link.preferredFrameRateRange = CAFrameRateRange(minimum: max(1, fps / 2), maximum: fps, preferred: fps)
             }
         }
@@ -888,6 +971,9 @@ struct TransitMapView: UIViewRepresentable {
         private func tick() {
             guard active, UIApplication.shared.applicationState == .active else { return }
             live.motion.tick()
+            if shownBearing.count > live.vehicles.count + 20 {          // audit 9 dec: nu mai crește la nesfârșit
+                shownBearing = shownBearing.filter { live.vehicles[$0.key] != nil }
+            }
             let fit = updateFollow(now: Date().timeIntervalSince1970)
             guard case .follow(let id) = camera, let map else { return }
             if let fit {
@@ -908,7 +994,7 @@ struct TransitMapView: UIViewRepresentable {
                   let routeSrc = style.source(withIdentifier: "follow-route") as? MLNShapeSource,
                   let aheadSrc = style.source(withIdentifier: "follow-ahead") as? MLNShapeSource,
                   let stopSrc = style.source(withIdentifier: "follow-stop") as? MLNShapeSource else { return nil }
-            guard let id = app.selectedVehicleID, let fs = app.followStop, let v = live.vehicles[id],
+            guard let id = app.selectedVehicleID, let v = live.vehicles[id],
                   let pose = live.motion.pose(id, now: now) else {
                 if followDrawn != nil {
                     followDrawn = nil; followRouteKey = nil; followStopAlong = nil
@@ -920,6 +1006,34 @@ struct TransitMapView: UIViewRepresentable {
             }
             followDrawn = id
             let hex = v.route_color ?? "#0F766E"
+            // autobuz ales fără „stația ta” (ca în Londra): tot traseul estompat + drumul lui de aici până la capăt, plin
+            guard let fs = app.followStop else {
+                if let pos = live.motion.along(id, now: now), let shape = live.shapes.shapes[pos.shapeID] {
+                    let rk = pos.shapeID + (app.lineFilter == nil ? "" : "#line")
+                    if followRouteKey != rk {
+                        followRouteKey = rk
+                        if app.lineFilter == nil {
+                            var all = shape.coords
+                            let f = MLNPolylineFeature(coordinates: &all, count: UInt(all.count))
+                            f.attributes = ["color": hex]
+                            routeSrc.shape = f
+                        } else { routeSrc.shape = nil }
+                    }
+                    var rest = shape.slice(from: pos.along, to: shape.length)
+                    if rest.count > 1 {
+                        let f = MLNPolylineFeature(coordinates: &rest, count: UInt(rest.count))
+                        f.attributes = ["color": hex]
+                        aheadSrc.shape = f
+                    } else { aheadSrc.shape = nil }
+                } else {
+                    if followRouteKey != nil { followRouteKey = nil; routeSrc.shape = nil }
+                    aheadSrc.shape = nil
+                }
+                if stopSrc.shape != nil { stopSrc.shape = nil }
+                followStopAlong = nil
+                if app.followRemaining != nil { app.followRemaining = nil }
+                return nil
+            }
             let stopC = CLLocationCoordinate2D(latitude: fs.platform.lat, longitude: fs.platform.lon)
             var ahead: [CLLocationCoordinate2D] = [pose.coordinate, stopC]
             var remaining: Double?
@@ -1029,7 +1143,15 @@ struct TransitMapView: UIViewRepresentable {
             let onlyDir = only == nil ? nil : app.currentPattern?.direction_id
             let vb = map.visibleCoordinateBounds
             let padLat = (vb.ne.latitude - vb.sw.latitude) * 0.25, padLon = (vb.ne.longitude - vb.sw.longitude) * 0.25
+            // macheta 3D: doar în modul 3D și de aproape; mărită ca să se vadă (~44 pt), între 1× și 4× mărimea reală
+            let use3D = threeD && map.zoomLevel >= 15.5
+            if use3D != shown3D {
+                shown3D = use3D; changed = true
+                if !use3D { (style.source(withIdentifier: "bus3d") as? MLNShapeSource)?.shape = nil }
+            }
+            let scale3D = use3D ? max(1, min(4, 44 * map.metersPerPoint(atLatitude: map.centerCoordinate.latitude) / 12)) : 1
             var features: [MLNPointFeature] = []
+            var solids: [MLNPolygonFeature] = []
             for (id, v) in live.vehicles {
                 if let only, id != sel, v.route_id != only || (onlyDir != nil && v.direction_id != onlyDir) { continue }  // doar linia + sensul ales
                 if v.route_id == nil, !showIdle, id != sel { continue }      // garaj / tranzit: ascunse implicit
@@ -1061,15 +1183,48 @@ struct TransitMapView: UIViewRepresentable {
                 let f = MLNPointFeature()
                 f.coordinate = c
                 let opacity: Double = v.route_id == nil ? 0.5 : live.gpsAge(id) > 60 ? 0.65 : 1.0
-                f.attributes = ["id": id, "icon": name, "badge": badgeName, "bearing": br, "sel": id == sel,
-                                "color": hex, "opacity": opacity]
+                var attrs: [String: Any] = ["id": id, "badge": badgeName, "bearing": br, "sel": id == sel,
+                                            "color": hex, "opacity": opacity]
+                if use3D { solids += bus3D(c, bearing: br, hex: hex, id: id, scale: scale3D) } else { attrs["icon"] = name }
+                f.attributes = attrs
                 features.append(f)
+                // autobuzul ales: bula „Actualizat acum 8 s” deasupra lui (sursa e mereu vizibilă)
+                if id == sel {
+                    let txt = VehiclePanelContent.updatedText(age: live.gpsAge(id))
+                    if txt != lastUpd { lastUpd = txt; changed = true }
+                    let un = "upd-\(txt)-\(darkMap ? 1 : 0)"
+                    if !images.contains(un) {
+                        style.setImage(BusSprite.bubble(txt.prefix(1).uppercased() + txt.dropFirst(), dark: darkMap), forName: un)
+                        images.insert(un)
+                    }
+                    let u = MLNPointFeature(); u.coordinate = c; u.attributes = ["upd": un]
+                    features.append(u)
+                }
             }
             if features.count != lastCount { changed = true }
             guard changed else { return }
             lastCount = features.count
             lastFrame = t
             source.shape = MLNShapeCollectionFeature(shapes: features)
+            if use3D { (style.source(withIdentifier: "bus3d") as? MLNShapeSource)?.shape = MLNShapeCollectionFeature(shapes: solids) }
+        }
+        private var shown3D = false
+        private var lastUpd = ""
+
+        /// Macheta 3D a unui autobuz (12 × 2,55 m, înmulțit cu `scale`): caroserie, bandă de geamuri, acoperiș și
+        /// două aparate de aer condiționat. Fiecare bucată e un poligon ridicat între `base` și `top` metri.
+        private func bus3D(_ c: CLLocationCoordinate2D, bearing: Double, hex: String, id: String, scale s: Double) -> [MLNPolygonFeature] {
+            func part(_ name: String, _ len: Double, _ wid: Double, _ ch: Double, _ off: Double, _ base: Double, _ top: Double) -> MLNPolygonFeature {
+                var pts = BusSprite.footprint(c, bearing: bearing, length: len * s, width: wid * s, chamfer: ch * s, offset: off * s)
+                let f = MLNPolygonFeature(coordinates: &pts, count: UInt(pts.count))
+                f.attributes = ["part": name, "color": hex, "base": base * s, "top": top * s, "id": id]
+                return f
+            }
+            return [part("body", 12, 2.55, 0.7, 0, 0.2, 1.15),
+                    part("glass", 12, 2.55, 0.7, 0, 1.15, 2.55),
+                    part("roof", 12, 2.55, 0.7, 0, 2.55, 2.95),
+                    part("ac", 2.6, 1.6, 0.2, 2.4, 2.95, 3.3),
+                    part("ac", 1.8, 1.6, 0.2, -2.8, 2.95, 3.25)]
         }
 
         // MARK: Camera
@@ -1122,32 +1277,69 @@ struct TransitMapView: UIViewRepresentable {
         }
 
         func mapViewRegionIsChanging(_ mapView: MLNMapView) { redrawUntil = CACurrentMediaTime() + 0.3 }
-        func mapView(_ mapView: MLNMapView, regionDidChangeAnimated animated: Bool) { updateFrameRate() }
+        func mapView(_ mapView: MLNMapView, regionDidChangeAnimated animated: Bool) {
+            updateFrameRate()
+            let c = mapView.centerCoordinate, b = mapView.visibleCoordinateBounds
+            let r = CLLocation(latitude: c.latitude, longitude: c.longitude)
+                .distance(from: CLLocation(latitude: b.ne.latitude, longitude: b.ne.longitude))
+            app.mapCenter = (c.latitude, c.longitude, max(250, min(r, 1500)))
+        }
 
-        // MARK: Apăsare: autobuz → card autobuz; stație → card stație; gol → închide
+        // MARK: Apăsare (audit 9 dec): câștigă elementul cel mai apropiat de deget, iar stațiile au prioritate –
+        // înainte câștiga mereu autobuzul, deci o stație cu un autobuz în apropiere nu se putea deschide.
+        private enum TapTarget { case bus(String, CLLocationCoordinate2D), stop(Platform), followStop }
         @objc func tap(_ g: UITapGestureRecognizer) {
             guard let map else { return }
             let p = g.location(in: map)
-            let rect = CGRect(x: p.x - 22, y: p.y - 22, width: 44, height: 44)   // țintă 44 pt (Apple HIG)
-            if let hit = map.visibleFeatures(in: rect, styleLayerIdentifiers: ["bus-icon", "bus-badge", "bus-sel"]).first,
-               let id = hit.attribute(forKey: "id") as? String {
+            let rect = CGRect(x: p.x - 32, y: p.y - 32, width: 64, height: 64)     // zonă de apăsare generoasă
+            func dist(_ c: CLLocationCoordinate2D) -> CGFloat { let q = map.convert(c, toPointTo: map); return hypot(q.x - p.x, q.y - p.y) }
+            let now = Date().timeIntervalSince1970
+
+            // cea mai apropiată stație (stațiile orașului, ale liniei alese, pinul stației alese, stația ta)
+            var nearStop: (d: CGFloat, target: TapTarget)?
+            func offerStop(_ d: CGFloat, _ t: TapTarget) { if nearStop == nil || d < nearStop!.d { nearStop = (d, t) } }
+            for f in map.visibleFeatures(in: rect, styleLayerIdentifiers: ["stop-pin", "stop-name", "sel-stop-pin", "line-stop-dot", "line-stop-end", "line-stop-name"]) {
+                guard let id = f.attribute(forKey: "id") as? String,
+                      let pl = lineStops.first(where: { $0.platform_id == id }) ?? stops.first(where: { $0.platform_id == id })
+                        ?? (selStop?.platform_id == id ? selStop : nil) else { continue }
+                offerStop(dist(.init(latitude: pl.lat, longitude: pl.lon)), .stop(pl))
+            }
+            if let fs = app.followStop, !map.visibleFeatures(in: rect, styleLayerIdentifiers: ["follow-eta", "follow-stop-dot"]).isEmpty {
+                offerStop(dist(.init(latitude: fs.platform.lat, longitude: fs.platform.lon)), .followStop)
+            }
+            // cel mai apropiat autobuz (macheta 2D/3D după centru; insigna e deasupra lui, deci -24 pt)
+            var nearBus: (d: CGFloat, target: TapTarget)?
+            func offerBus(_ d: CGFloat, _ t: TapTarget) { if nearBus == nil || d < nearBus!.d { nearBus = (d, t) } }
+            for f in map.visibleFeatures(in: rect, styleLayerIdentifiers: ["bus-icon", "bus3d-body", "bus3d-glass", "bus3d-roof"]) {
+                guard let id = f.attribute(forKey: "id") as? String, let pose = live.motion.pose(id, now: now) else { continue }
+                offerBus(dist(pose.coordinate), .bus(id, pose.coordinate))
+            }
+            for f in map.visibleFeatures(in: rect, styleLayerIdentifiers: ["bus-badge"]) {
+                guard let id = f.attribute(forKey: "id") as? String, let pose = live.motion.pose(id, now: now) else { continue }
+                offerBus(max(0, dist(pose.coordinate) - 24), .bus(id, pose.coordinate))
+            }
+            // regula (10 dec): o stație la ≤ 32 pt de deget câștigă, dacă nu ai apăsat chiar pe un autobuz (≤ 10 pt);
+            // altfel, cel mai apropiat, cu 20 pt avantaj pentru stații (sunt fixe; autobuzele se mișcă sub deget)
+            var best: (score: CGFloat, target: TapTarget)?
+            if let st = nearStop, st.d <= 32, (nearBus?.d ?? .infinity) > 10 { best = (st.d, st.target) }
+            else {
+                if let st = nearStop { best = (st.d - 20, st.target) }
+                if let b = nearBus, best == nil || b.d < best!.score { best = (b.d, b.target) }
+            }
+
+            switch best?.target {
+            case .bus(let id, let c)?:
                 app.selectedStop = nil
                 if id != app.selectedVehicleID { app.followStop = nil; app.followRemaining = nil }
                 app.selectedVehicleID = id
-                if let pose = live.motion.pose(id, now: Date().timeIntervalSince1970) {
-                    camera = .user
-                    map.setCenter(pose.coordinate, zoomLevel: max(map.zoomLevel, 15.5), animated: true)
-                }
-            } else if let fs = app.followStop,
-                      !map.visibleFeatures(in: rect, styleLayerIdentifiers: ["follow-eta", "follow-stop-dot"]).isEmpty {
-                app.clearVehicle()
-                app.selectedStop = fs.platform
-            } else if let hit = map.visibleFeatures(in: rect, styleLayerIdentifiers: ["line-stop-dot", "line-stop-end", "line-stop-name", "stop-dot", "stop-name"]).first,
-                      let id = hit.attribute(forKey: "id") as? String,
-                      let stop = lineStops.first(where: { $0.platform_id == id }) ?? stops.first(where: { $0.platform_id == id }) {
+                camera = .user
+                map.setCenter(c, zoomLevel: max(map.zoomLevel, 15.5), animated: true)
+            case .stop(let stop)?:
                 app.clearVehicle()
                 app.selectedStop = stop
-            } else {
+            case .followStop?:
+                if let fs = app.followStop { app.clearVehicle(); app.selectedStop = fs.platform }
+            case nil:
                 app.clearVehicle(); app.selectedStop = nil
             }
             redrawUntil = CACurrentMediaTime() + 0.5

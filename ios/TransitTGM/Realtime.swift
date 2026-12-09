@@ -1,14 +1,19 @@
 import Foundation
+import Network
 
 /// Push în loc de polling (principiul Uber RAMEN): Supabase Realtime prin websocket, fără SDK.
-/// Ascultăm schimbările din `vehicles_latest` (poziția nouă a fiecărui autobuz, la ~10 s). Heartbeat la 25 s;
-/// dacă 35 s nu vine nimic (nici heartbeat), reconectăm. Starea `isLive` spune magazinului dacă poate opri polling-ul.
+/// Ascultăm schimbările din `vehicles_latest` (poziția nouă a fiecărui autobuz, la ~10 s).
+/// Ca la RAMEN (9 dec, după blogul Uber: heartbeat la 4–5 s, reconectare după 7 s de liniște, revenire treptată):
+/// - heartbeat la 10 s (răspunsul serverului ține legătura „vie” și noaptea, când sunt puține autobuze);
+/// - 15 s fără niciun mesaj = legătură moartă → reconectare (înainte: 35 s cu poziții vechi pe ecran);
+/// - reconectare cu pauze crescătoare 1, 2, 4, 8, 16, 30 s + o mică abatere aleatoare (nu toți odată);
+/// - rețeaua telefonului urmărită (NWPathMonitor): fără rețea nu încercăm degeaba; când revine, reconectăm imediat.
 final class RealtimeClient: NSObject, URLSessionWebSocketDelegate {
     struct Position { let id: String; let lat: Double; let lon: Double; let gpsTime: Date }
 
     var onPosition: ((Position) -> Void)?
     var onStatus: ((Bool) -> Void)?
-    private(set) var isLive = false { didSet { if isLive != oldValue { let v = isLive; DispatchQueue.main.async { self.onStatus?(v) } } } }
+    private(set) var isLive = false { didSet { if isLive != oldValue { onStatus?(isLive) } } }
 
     private var session: URLSession!
     private var socket: URLSessionWebSocketTask?
@@ -16,15 +21,43 @@ final class RealtimeClient: NSObject, URLSessionWebSocketDelegate {
     private var heartbeat: Timer?
     private var lastMessage = Date()
     private var running = false
+    private var reconnecting = false
+    private var attempt = 0
+    private let path = NWPathMonitor()
+    private var online = true
+    /// Rețeaua a revenit (după o pauză): magazinul reia imediat lista completă.
+    var onNetworkBack: (() -> Void)?
 
     override init() {
         super.init()
-        session = URLSession(configuration: .default, delegate: self, delegateQueue: OperationQueue())
+        // Audit 9 dec: totul pe firul principal (înainte, răspunsurile veneau pe alt fir și atingeau aceleași
+        // variabile ca start/stop → curse de date). Mesajele sunt mici, parsarea lor e neglijabilă.
+        session = URLSession(configuration: .default, delegate: self, delegateQueue: .main)
+        path.pathUpdateHandler = { [weak self] p in
+            DispatchQueue.main.async { self?.networkChanged(p.status == .satisfied) }
+        }
+        path.start(queue: DispatchQueue(label: "tgm.net"))
+    }
+
+    private func networkChanged(_ up: Bool) {
+        guard up != online else { return }
+        online = up
+        guard running else { return }
+        if up {
+            attempt = 0
+            socket?.cancel(with: .goingAway, reason: nil); socket = nil
+            reconnecting = false
+            connect()
+            onNetworkBack?()
+        } else {
+            isLive = false
+        }
     }
 
     func start() {
         guard !running else { return }
         running = true
+        attempt = 0
         connect()
     }
 
@@ -36,7 +69,8 @@ final class RealtimeClient: NSObject, URLSessionWebSocketDelegate {
     }
 
     private func connect() {
-        guard running else { return }
+        reconnecting = false
+        guard running, online else { return }
         var c = URLComponents(url: Config.supabaseURL.appending(path: "realtime/v1/websocket"), resolvingAgainstBaseURL: false)!
         c.scheme = "wss"
         c.queryItems = [.init(name: "apikey", value: Config.supabaseKey), .init(name: "vsn", value: "1.0.0")]
@@ -54,8 +88,8 @@ final class RealtimeClient: NSObject, URLSessionWebSocketDelegate {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.heartbeat?.invalidate()
-            let t = Timer(timeInterval: 25, repeats: true) { [weak self] _ in self?.beat() }
-            t.tolerance = 2
+            let t = Timer(timeInterval: 10, repeats: true) { [weak self] _ in self?.beat() }
+            t.tolerance = 1
             RunLoop.main.add(t, forMode: .common)
             self.heartbeat = t
         }
@@ -63,14 +97,19 @@ final class RealtimeClient: NSObject, URLSessionWebSocketDelegate {
 
     private func beat() {
         guard running else { return }
-        if Date().timeIntervalSince(lastMessage) > 35 { reconnect(); return }
+        if Date().timeIntervalSince(lastMessage) > 15 { reconnect(); return }
         send(["topic": "phoenix", "event": "heartbeat", "payload": [String: String]()])
     }
 
+    /// O singură reconectare odată (înainte, o eroare + un „phx_close” deschideau două conexiuni, una rămânea agățată).
     private func reconnect() {
         isLive = false
         socket?.cancel(with: .goingAway, reason: nil); socket = nil
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.connect() }
+        guard running, online, !reconnecting else { return }
+        reconnecting = true
+        let delay = min(30, pow(2, Double(attempt))) * Double.random(in: 0.8...1.2)   // 1, 2, 4 … 30 s
+        attempt += 1
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.connect() }
     }
 
     private func send(_ obj: [String: Any]) {
@@ -103,6 +142,7 @@ final class RealtimeClient: NSObject, URLSessionWebSocketDelegate {
         case "phx_reply":
             if obj["topic"] as? String == "realtime:vehicles" {
                 isLive = (payload?["status"] as? String) == "ok"
+                if isLive { attempt = 0 }
             }
         case "phx_error", "phx_close":
             reconnect()
@@ -111,19 +151,23 @@ final class RealtimeClient: NSObject, URLSessionWebSocketDelegate {
                   let id = rec["vehicle_id"] as? String,
                   let lat = (rec["lat"] as? NSNumber)?.doubleValue, let lon = (rec["lon"] as? NSNumber)?.doubleValue,
                   let ts = rec["gps_ts"] as? String, let t = Self.parseDate(ts) else { return }
-            let p = Position(id: id, lat: lat, lon: lon, gpsTime: t)
-            DispatchQueue.main.async { self.onPosition?(p) }
+            onPosition?(Position(id: id, lat: lat, lon: lon, gpsTime: t))
         default: break
         }
     }
 
     /// Realtime trimite datele ca text Postgres („2026-12-08 18:12:20.123+00”) sau ISO; le acceptăm pe amândouă.
+    /// Audit 9 dec: formatoarele se creează o singură dată (înainte: două la FIECARE dată citită – sute pe minut).
     static func parseDate(_ s: String) -> Date? {
         var x = s.replacingOccurrences(of: " ", with: "T")
         if let r = x.range(of: #"[+-]\d{2}$"#, options: .regularExpression) { x.replaceSubrange(r, with: String(x[r]) + ":00") }
         x = x.replacingOccurrences(of: #"\.(\d{3})\d+"#, with: ".$1", options: .regularExpression)   // microsecunde → milisecunde
-        let f1 = ISO8601DateFormatter(); f1.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let f2 = ISO8601DateFormatter(); f2.formatOptions = [.withInternetDateTime]
-        return f1.date(from: x) ?? f2.date(from: x)
+        return isoFrac.date(from: x) ?? iso.date(from: x)
     }
+    private static let isoFrac: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return f
+    }()
+    private static let iso: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime]; return f
+    }()
 }

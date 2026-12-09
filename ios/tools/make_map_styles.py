@@ -24,33 +24,36 @@ DOMAIN = "tiles.openfreemap.org"
 NAME = ["coalesce", ["get", "name:ro"], ["get", "name"]]
 
 PALETTES = {
+    # 9 dec: în stilul hărților Uber – gri neutru-rece, apă și parcuri desaturate, etichete discrete,
+    # ca transportul (traseele, autobuzele, stațiile) să fie singurul lucru colorat de pe hartă.
     "light": {
-        "bg": "#F2F1EC", "residential": "#EEEDE8", "park": "#DCEAD3", "wood": "#E2ECDA",
-        "water": "#BCD7E6", "waterway": "#A7C9DD", "building": "#E4E2DC", "building_line": "#D8D5CE",
-        "path": "#FFFFFF", "path_opacity": 0.75,
-        "minor": "#FFFFFF", "minor_casing": "#E1DED7",
-        "major": "#FFFFFF", "major_casing": "#D5D1C8", "major_subtle": "#E0DDD6",
-        "motorway": "#FFFFFF", "motorway_casing": "#CEC9BF", "tunnel": "#F4F3EF", "tunnel_casing": "#DAD7D0",
-        "rail": "#D5D2CB", "rail_dash": "#F7F6F2",
-        "aero_area": "#ECEBE6", "runway": "#FFFFFF", "taxiway": "#E6E4DE",
-        "boundary": "#C9C6BF",
-        "street_label": "#6B7079", "path_label": "#8E9299", "halo": "#F2F1EC",
-        "water_label": "#5A84A6", "place_label": "#3E434A", "city_label": "#23272D",
+        "bg": "#F2F3F5", "residential": "#EEEFF2", "park": "#DCE9DC", "wood": "#E0EADF",
+        "water": "#C5D9E8", "waterway": "#B3CCE0", "building": "#E5E6E9", "building_line": "#DADCE0",
+        "path": "#FFFFFF", "path_opacity": 0.8,
+        "minor": "#FFFFFF", "minor_casing": "#E1E3E7",
+        "major": "#FFFFFF", "major_casing": "#D4D7DC", "major_subtle": "#E3E5E9",
+        "motorway": "#FFFFFF", "motorway_casing": "#CBCFD5", "tunnel": "#F5F6F8", "tunnel_casing": "#D9DCE1",
+        "rail": "#D4D7DC", "rail_dash": "#F7F8FA",
+        "aero_area": "#ECEDF0", "runway": "#FFFFFF", "taxiway": "#E5E6E9",
+        "boundary": "#C7CAD0",
+        "street_label": "#71757D", "path_label": "#999DA4", "halo": "#F2F3F5",
+        "water_label": "#6687A4", "place_label": "#42464D", "city_label": "#25282D",
     },
     "dark": {
-        "bg": "#13171C", "residential": "#161A20", "park": "#15241C", "wood": "#162219",
-        "water": "#0D2130", "waterway": "#133048", "building": "#1C2128", "building_line": "#232930",
-        "path": "#232931", "path_opacity": 0.8,
-        "minor": "#242A32", "minor_casing": "#181C22",
-        "major": "#2F3741", "major_casing": "#191E24", "major_subtle": "#262C34",
-        "motorway": "#3A434E", "motorway_casing": "#191E24", "tunnel": "#262C34", "tunnel_casing": "#191E24",
-        "rail": "#2A3039", "rail_dash": "#13171C",
-        "aero_area": "#181C22", "runway": "#262C34", "taxiway": "#20252C",
-        "boundary": "#3A414A",
-        "street_label": "#8A949F", "path_label": "#6E7782", "halo": "#13171C",
-        "water_label": "#4F7FA3", "place_label": "#B7BFC9", "city_label": "#D7DCE2",
+        "bg": "#151617", "residential": "#191A1C", "park": "#17211A", "wood": "#18231B",
+        "water": "#0E1A25", "waterway": "#132538", "building": "#1F2023", "building_line": "#25262A",
+        "path": "#25272A", "path_opacity": 0.8,
+        "minor": "#26282C", "minor_casing": "#1A1B1E",
+        "major": "#32353A", "major_casing": "#1A1B1E", "major_subtle": "#292B2F",
+        "motorway": "#3C3F45", "motorway_casing": "#1A1B1E", "tunnel": "#292B2F", "tunnel_casing": "#1A1B1E",
+        "rail": "#2B2D32", "rail_dash": "#151617",
+        "aero_area": "#1B1C1F", "runway": "#292B2F", "taxiway": "#222427",
+        "boundary": "#3A3D43",
+        "street_label": "#8E939A", "path_label": "#6E737A", "halo": "#151617",
+        "water_label": "#567E9D", "place_label": "#B8BDC4", "city_label": "#D9DCE0",
     },
 }
+
 
 # culoarea principală pe strat (fill-color / line-color / background-color)
 COLOR_KEY = {
