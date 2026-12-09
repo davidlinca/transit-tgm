@@ -20,33 +20,24 @@ final class MapEnv {
 
     init(live: LiveStore, app: AppState) { self.live = live; self.app = app }
 
-    // MARK: Machetele colorate (o imagine pe culoare × direcție, 168×168 px ≈ 113 KB fiecare)
-    /// Când a fost folosită ultima dată fiecare machetă (pentru a le scoate pe cele care nu mai sunt pe ecran).
-    private var modelUse: [String: CFTimeInterval] = [:]
-    var modelCount: Int { modelUse.count }
-    func touchModel(_ name: String, at t: CFTimeInterval) { modelUse[name] = t }
-    /// Bugetul de memorie (măsurat pe date reale, 9 dec, 3 ore, ~70 autobuze): tot orașul folosește ~105 combinații
-    /// culoare × direcție pe minut, 312 în 3 ore (≈ 35 MB dacă nu scoatem nimic). Scoatem machetele nefolosite de
-    /// `idle` secunde, cele mai vechi întâi, cât timp sunt peste `keep` → rămân ~70–80 (≈ 9 MB) cu tot orașul pe ecran.
-    func evictModels(in style: MLNStyle, keep: Int = 64, idle: Double = 30) {
-        guard modelUse.count > keep else { return }
-        let now = CACurrentMediaTime()
-        let victims = Self.evictionOrder(modelUse, now: now, keep: keep, idle: idle)
-        for name in victims {
-            style.removeImage(forName: name)
-            images.remove(name)
-            modelUse[name] = nil
-        }
-        if !victims.isEmpty { redrawUntil = now + 0.3 }
+    // MARK: Imaginile care se schimbă des (bula „actualizat acum N s” – o imagine nouă pe secundă, bula cu minutele)
+    // Bug găsit 9 dec seara: rămâneau toate în stil – ~150 KB pe secundă cât timp e ales un autobuz (~9 MB pe minut).
+    // Acum păstrăm doar ultimele două de fiecare fel; restul le scoatem o dată pe secundă.
+    private var transient: [String: [String]] = [:]
+    func useTransient(_ name: String, kind: String) {
+        var l = transient[kind] ?? []
+        guard l.last != name else { return }
+        l.append(name)
+        if l.count > 2 { l.removeFirst(l.count - 2) }
+        transient[kind] = l
     }
-    /// Ce scoatem (testat): doar machete nefolosite de `idle` secunde, cele mai vechi întâi, până rămân `keep`.
-    static func evictionOrder(_ use: [String: CFTimeInterval], now: CFTimeInterval, keep: Int, idle: Double) -> [String] {
-        let extra = use.count - keep
-        guard extra > 0 else { return [] }
-        return use.filter { now - $0.value > idle }.sorted { $0.value < $1.value }.prefix(extra).map(\.key)
+    func pruneTransient(in style: MLNStyle) {
+        let keep = Set(transient.values.joined())
+        let stale = images.filter { ($0.hasPrefix("upd-") || $0.hasPrefix("eta-")) && !keep.contains($0) }
+        for name in stale { style.removeImage(forName: name); images.remove(name) }
     }
     /// Stil nou: imaginile vechi au dispărut odată cu el.
-    func styleChanged() { images.removeAll(); modelUse.removeAll() }
+    func styleChanged() { images.removeAll(); transient.removeAll() }
 
     /// Pune o imagine în stil o singură dată.
     func image(_ name: String, in style: MLNStyle, make: () -> UIImage?) -> Bool {
@@ -88,15 +79,20 @@ final class MapDiagnostics {
     private(set) var updatesPerSec = 0
     private(set) var buses = 0
     private(set) var images = 0
-    private(set) var models = 0
     private(set) var tickMs: Double = 0
     private var frames = 0, updates = 0, maxMs: Double = 0, windowStart = CACurrentMediaTime()
 
-    func frame(ms: Double, updated: Bool, buses b: Int, images i: Int, models m: Int) {
+    /// Ritmul cerut acum (cadre/s), cel mai rapid autobuz din ecran (m/s), câte autobuze ocolesc.
+    private(set) var targetFPS: Float = 0
+    private(set) var maxSpeed: Double = 0
+    private(set) var dodging = 0
+    func target(fps: Float, speed: Double, dodging d: Int) { targetFPS = fps; maxSpeed = speed; dodging = d }
+
+    func frame(ms: Double, updated: Bool, buses b: Int, images i: Int) {
         frameMs = frameMs * 0.9 + ms * 0.1
         maxMs = max(maxMs, ms)
         frames += 1
-        if updated { updates += 1; buses = b; images = i; models = m }
+        if updated { updates += 1; buses = b; images = i }
         let t = CACurrentMediaTime()
         if t - windowStart >= 1 {
             framesPerSec = frames; updatesPerSec = updates; frameMaxMs = maxMs

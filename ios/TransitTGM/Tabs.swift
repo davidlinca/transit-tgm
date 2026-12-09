@@ -82,9 +82,14 @@ struct SavedScreen: View {
 struct StopListSheet: View {
     @Environment(AppState.self) private var app
     @Environment(CatalogStore.self) private var catalog
+    @Environment(LiveStore.self) private var live
     @Environment(\.dismiss) private var dismiss
+    /// Accesibilitate (9 dec seara): pe hartă nu se pot atinge autobuzele cu VoiceOver → aceeași listă are și
+    /// „Autobuze”: cele din zona hărții, cu linia, direcția și cât de proaspătă e poziția; atingere = urmărește-l.
+    @State private var showBuses = false
 
     private struct Item: Identifiable { let p: Platform; let d: Double; var id: String { p.platform_id } }
+    private struct BusItem: Identifiable { let v: Vehicle; let d: Double; var id: String { v.vehicle_id } }
 
     private var items: [Item] {
         guard let c = app.mapCenter else { return [] }
@@ -96,10 +101,28 @@ struct StopListSheet: View {
             .prefix(40).map { $0 }
     }
 
+    private var busItems: [BusItem] {
+        guard let c = app.mapCenter else { return [] }
+        let here = CLLocation(latitude: c.lat, longitude: c.lon)
+        return live.vehicles.values
+            .filter { $0.route_id != nil }                      // în serviciu (fără garaj / tranzit)
+            .map { BusItem(v: $0, d: here.distance(from: CLLocation(latitude: $0.lat, longitude: $0.lon))) }
+            .filter { $0.d <= c.radius * 1.5 }
+            .sorted { $0.d < $1.d }
+            .prefix(40).map { $0 }
+    }
+
     var body: some View {
         NavigationStack {
             Group {
-                if items.isEmpty {
+                if showBuses {
+                    if busItems.isEmpty {
+                        ContentUnavailableView("Niciun autobuz în zona hărții", systemImage: "bus",
+                                               description: Text("Mută harta sau depărtează-te ca să vezi mai multe."))
+                    } else {
+                        List(busItems) { it in busRow(it) }
+                    }
+                } else if items.isEmpty {
                     ContentUnavailableView("Nicio stație în zona hărții", systemImage: "mappin.slash",
                                            description: Text("Mută harta sau apropie-te de o zonă cu stații."))
                 } else {
@@ -128,11 +151,53 @@ struct StopListSheet: View {
                     }
                 }
             }
-            .navigationTitle("Stații pe hartă")
+            .safeAreaInset(edge: .top) {
+                Picker("Arată", selection: $showBuses) {
+                    Text("Stații").tag(false)
+                    Text("Autobuze").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 16).padding(.vertical, 8)
+                .background(.bar)
+            }
+            .navigationTitle(showBuses ? "Autobuze pe hartă" : "Stații pe hartă")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Gata") { dismiss() } } }
         }
         .presentationDetents([.medium, .large])
+    }
+
+    private func busRow(_ it: BusItem) -> some View {
+        let v = it.v
+        let color = Color(hex: v.route_color) ?? .gray
+        let toward = (v.headsign?.isEmpty == false) ? "spre \(v.headsign!)" : "fără direcție anunțată"
+        let fresh = VehiclePanelContent.updatedText(age: live.gpsAge(v.vehicle_id))
+        return Button {
+            app.follow(vehicle: v.vehicle_id, to: nil, arrival: nil, source: nil)
+            dismiss()
+        } label: {
+            HStack(spacing: 12) {
+                Text(v.label)
+                    .font(.onest(size: 14, .heavy))
+                    .foregroundStyle(Color(hex: v.route_text_color) ?? .white)
+                    .minimumScaleFactor(0.6).lineLimit(1)
+                    .frame(width: 40, height: 32)
+                    .background(color, in: RoundedRectangle(cornerRadius: 8))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(toward).font(.onest(.body, .semibold)).lineLimit(1)
+                    Text("\(Int(it.d.rounded())) m de centrul hărții · \(fresh)")
+                        .font(.onest(.subheadline)).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right").font(.onest(.footnote, .semibold)).foregroundStyle(.tertiary)
+            }
+            .frame(minHeight: 52)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Linia \(v.label), \(toward), la \(Int(it.d.rounded())) metri, \(fresh)")
+        .accessibilityHint("Urmărește autobuzul pe hartă")
     }
 
     private func subtitle(_ it: Item) -> String {

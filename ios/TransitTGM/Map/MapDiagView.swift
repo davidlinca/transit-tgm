@@ -14,7 +14,8 @@ struct MapDiagView: View {
                 row("cadre/s", "\(d.framesPerSec) · actualizări/s \(d.updatesPerSec)")
                 row("calcul 1 Hz", String(format: "%.2f ms", d.tickMs))
                 row("autobuze", "\(d.buses) desenate · \(live.vehicles.count) live")
-                row("imagini", "\(d.images) · machete \(d.models) (≈ \(d.models * 113 / 1024) MB)", warn: d.models > 96)
+                row("ritm", String(format: "%.0f/s · cel mai rapid %.1f m/s", d.targetFPS, d.maxSpeed))
+                row("ocolesc", "\(d.dodging) autobuze · imagini \(d.images)", warn: d.images > 150)
                 row("push", age(live.lastPushAt, now: ctx.date) + (live.isPushLive ? " · conectat" : " · oprit"),
                     warn: live.isPushLive && (live.lastPushAt.map { ctx.date.timeIntervalSince($0) > 15 } ?? true))
                 row("listă", age(live.lastRefreshAt, now: ctx.date)

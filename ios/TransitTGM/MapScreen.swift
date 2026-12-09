@@ -64,7 +64,8 @@ struct MapScreen: View {
             TransitMapView(styleURL: style.url(dark: scheme == .dark), fallbackURL: style.fallback(dark: scheme == .dark),
                            darkMap: style.isDark(scheme == .dark),
                            showStops: showStops, showIdle: showIdle, is3D: is3D && energy.mode != .economy, locateTick: locateTick,
-                           bottomInset: panelKind != nil ? panelVisible : 16, energy: energy.mode)
+                           bottomInset: panelKind != nil ? panelVisible : 16, energy: energy.mode,
+                           covered: (panelKind != nil && detent == .large) || showSearch || showSettings || showStopList)
                 .ignoresSafeArea()
 
             VStack(spacing: 10) {
@@ -84,7 +85,7 @@ struct MapScreen: View {
                     }
                     .buttonStyle(.plain)
                     .frame(minHeight: 44)
-                    .accessibilityLabel("Lista stațiilor din zona hărții")
+                    .accessibilityLabel("Lista stațiilor și a autobuzelor din zona hărții")
                     Spacer()
                 }
                     .padding(.top, 6)                    // 16 pt sub căutare, ca în design

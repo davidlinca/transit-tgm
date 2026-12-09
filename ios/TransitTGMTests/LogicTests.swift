@@ -102,19 +102,84 @@ final class TextTests: XCTestCase {
     }
 }
 
-// MARK: - Consumul
-final class EnergyTests: XCTestCase {
-    func testBusFPSOrderedAndBounded() {
-        for z in stride(from: 10.0, through: 20.0, by: 0.5) {
-            let e = EnergyMode.economy.busFPS(zoom: z), n = EnergyMode.normal.busFPS(zoom: z), f = EnergyMode.fluid.busFPS(zoom: z)
-            XCTAssertLessThanOrEqual(e, 4)
-            XCTAssertLessThanOrEqual(e, n)
-            XCTAssertLessThanOrEqual(n, f)
-            XCTAssertLessThanOrEqual(f, 60)
-            XCTAssertGreaterThanOrEqual(e, 1)
+// MARK: - Ritmul de desenare (după viteza reală pe ecran)
+final class FrameRateTests: XCTestCase {
+    private func fps(_ v: Double, _ mpp: Double, _ m: EnergyMode = .normal, anim: Bool = false, cam: Bool = false,
+                     covered: Bool = false, close3D: Bool = false) -> Float {
+        FrameRate.buses(maxSpeed: v, metersPerPoint: mpp, mode: m, animating: anim, cameraMoving: cam, covered: covered, threeDClose: close3D)
+    }
+
+    func testFollowsOnScreenSpeed() {
+        XCTAssertEqual(fps(12, 13.2), 1)            // zoom ~12: tot orașul, pași sub 1 pt la 1/s
+        XCTAssertEqual(fps(12, 3.29), 4)            // zoom ~14
+        XCTAssertEqual(fps(12, 0.82), 15)           // zoom ~16
+        XCTAssertEqual(fps(12, 0.41), 20)           // zoom ~17: limita Normal
+        XCTAssertEqual(fps(0, 0.41), 1)             // toate autobuzele din ecran stau
+    }
+
+    func testModes() {
+        XCTAssertEqual(fps(12, 0.41, .economy), 4)
+        XCTAssertEqual(fps(12, 3.29, .economy), 2)  // pași de 2 pt
+        XCTAssertEqual(fps(12, 0.41, .fluid), 59)   // pași de 0,5 pt
+        XCTAssertEqual(fps(30, 0.41, .fluid), 60)
+        for m in EnergyMode.allCases {               // ordinea: Economie ≤ Normal ≤ Fluid, mereu ≥ 1
+            for mpp in [13.2, 3.29, 0.82, 0.41] {
+                let e = fps(10, mpp, .economy), n = fps(10, mpp, .normal), f = fps(10, mpp, .fluid)
+                XCTAssertLessThanOrEqual(e, n); XCTAssertLessThanOrEqual(n, f); XCTAssertGreaterThanOrEqual(fps(10, mpp, m), 1)
+            }
         }
         XCTAssertEqual(EnergyMode.economy.refreshScale, 2)
-        XCTAssertEqual(EnergyMode.normal.refreshScale, 1)
+    }
+
+    func testSmoothingCameraCoveredAnd3D() {
+        XCTAssertEqual(fps(0, 13.2, anim: true), 10)                 // rotire / ocolire în curs
+        XCTAssertEqual(fps(0, 13.2, cam: true), 10)                  // harta se mișcă: autobuzele noi intră în ecran
+        XCTAssertEqual(fps(12, 0.41, covered: true), 2)              // panou mare / foi peste hartă
+        XCTAssertEqual(fps(12, 0.41, close3D: true), 10)             // macheta ridicată costă mai mult
+        XCTAssertEqual(fps(.infinity, 0.41), 1)                      // date stricate → minimul, nu un crash
+    }
+}
+
+// MARK: - Autobuzele nu trec unul prin altul
+final class DeclutterTests: XCTestCase {
+    private let L = 40.0, W = 12.0
+    private func bus(_ id: String, _ x: Double, _ y: Double, _ h: Double) -> Declutter.Bus { .init(id: id, x: x, y: y, heading: h) }
+
+    func testOppositeDirectionsKeepRight() {
+        let o = Declutter.lateral([bus("a", 0, 0, 0), bus("b", 0, 10, 180)], length: L, width: W)
+        XCTAssertEqual(o["a"] ?? 0, W * 0.55, accuracy: 0.01)          // fiecare la dreapta lui
+        XCTAssertEqual(o["b"] ?? 0, W * 0.55, accuracy: 0.01)
+        let e = Declutter.lateral([bus("a", 0, 0, 90), bus("b", 5, 0, 270)], length: L, width: W)
+        XCTAssertGreaterThan(e["a"] ?? 0, 0); XCTAssertGreaterThan(e["b"] ?? 0, 0)
+    }
+
+    func testOvertakingGoesLeft() {
+        let o = Declutter.lateral([bus("a", 0, 0, 0), bus("b", 0, 10, 0)], length: L, width: W)   // b e în fața lui a
+        XCTAssertLessThan(o["a"] ?? 0, 0)                               // cel din spate: pe stânga
+        XCTAssertGreaterThan(o["b"] ?? 0, 0)
+        XCTAssertGreaterThanOrEqual((o["b"] ?? 0) - (o["a"] ?? 0), W * 1.1 - 1e-9)
+    }
+
+    func testQueueCrossingAndSeparatedAreLeftAlone() {
+        XCTAssertTrue(Declutter.lateral([bus("a", 0, 0, 0), bus("b", 0, 30, 0)], length: L, width: W).isEmpty)   // coadă (≥ 60%)
+        XCTAssertTrue(Declutter.lateral([bus("a", 0, 0, 0), bus("b", 0, 0, 90)], length: L, width: W).isEmpty)   // intersecție
+        XCTAssertTrue(Declutter.lateral([bus("a", 0, 0, 0), bus("b", 14, 0, 0)], length: L, width: W).isEmpty)   // deja pe benzi
+        XCTAssertTrue(Declutter.lateral([bus("a", 0, 0, 0)], length: L, width: W).isEmpty)
+    }
+
+    func testThreeInARowGetThreeLanesWithinLimit() {
+        let o = Declutter.lateral([bus("a", 0, 0, 0), bus("b", 0, 5, 0), bus("c", 0, 10, 0)], length: L, width: W)
+        let xs = ["a", "b", "c"].map { o[$0] ?? 0 }.sorted()
+        XCTAssertGreaterThanOrEqual(xs[1] - xs[0], W * 1.1 - 0.2)
+        XCTAssertGreaterThanOrEqual(xs[2] - xs[1], W * 1.1 - 0.2)
+        XCTAssertTrue(xs.allSatisfy { abs($0) <= 1.5 * W + 1e-9 })      // niciodată mai mult de o bandă și jumătate
+    }
+
+    func testDeterministicTieBreak() {
+        let a = Declutter.lateral([bus("a", 0, 0, 0), bus("b", 0, 0, 0)], length: L, width: W)
+        let b = Declutter.lateral([bus("b", 0, 0, 0), bus("a", 0, 0, 0)], length: L, width: W)   // altă ordine în listă
+        XCTAssertEqual(a["a"] ?? 0, b["a"] ?? 0, accuracy: 1e-9)
+        XCTAssertEqual(a["b"] ?? 0, b["b"] ?? 0, accuracy: 1e-9)
     }
 }
 
@@ -145,6 +210,21 @@ final class MapLogicTests: XCTestCase {
         XCTAssertEqual(CameraController.refit(screen: small, safe: safe, zoom: 17, sinceLast: 5), .none)       // deja aproape
     }
 
+    func testLazyFollowRecenterRule() {
+        let area = CGRect(x: 0, y: 110, width: 400, height: 500)
+        XCTAssertFalse(CameraController.needsRecenter(CGPoint(x: 200, y: 360), visible: area))   // în mijloc: camera stă
+        XCTAssertFalse(CameraController.needsRecenter(CGPoint(x: 290, y: 480), visible: area))
+        XCTAssertTrue(CameraController.needsRecenter(CGPoint(x: 310, y: 360), visible: area))    // a ieșit din mijloc
+        XCTAssertTrue(CameraController.needsRecenter(CGPoint(x: 200, y: 600), visible: area))
+    }
+
+    func testBusScaleMatchesStyleStops() {
+        XCTAssertEqual(BusLayer.scale(atZoom: 10), 0.5, accuracy: 1e-9)
+        XCTAssertEqual(BusLayer.scale(atZoom: 14), 0.75, accuracy: 1e-9)
+        XCTAssertEqual(BusLayer.scale(atZoom: 15), 0.875, accuracy: 1e-9)
+        XCTAssertEqual(BusLayer.scale(atZoom: 20), 1.35, accuracy: 1e-9)
+    }
+
     func testPOIFilterKeepsRiverNames() {
         XCTAssertTrue(TransitMapView.Coordinator.isPOI("poi_r1"))
         XCTAssertTrue(TransitMapView.Coordinator.isPOI("poi-level-2"))
@@ -152,55 +232,18 @@ final class MapLogicTests: XCTestCase {
         XCTAssertFalse(TransitMapView.Coordinator.isPOI("water_name_point_label"))   // numele Mureșului rămâne
         XCTAssertFalse(TransitMapView.Coordinator.isPOI("place_point"))
     }
-
-    func testEvictionOrder() {
-        let use: [String: CFTimeInterval] = ["a": 0, "b": 10, "c": 50, "d": 55]
-        XCTAssertEqual(MapEnv.evictionOrder(use, now: 60, keep: 2, idle: 30), ["a", "b"])
-        XCTAssertEqual(MapEnv.evictionOrder(use, now: 60, keep: 3, idle: 30), ["a"])       // cele mai vechi întâi
-        XCTAssertEqual(MapEnv.evictionOrder(use, now: 60, keep: 4, idle: 30), [])          // sub buget
-        XCTAssertEqual(MapEnv.evictionOrder(use, now: 60, keep: 0, idle: 30), ["a", "b"])  // cele folosite rămân
-        XCTAssertEqual(MapEnv.evictionOrder(use, now: 60, keep: 0, idle: 2), ["a", "b", "c", "d"])
-    }
 }
 
-// MARK: - Macheta 3D
+// MARK: - Macheta (un singur model, văzut de sus)
 final class BusModelTests: XCTestCase {
-    func testHeadingIndex() {
-        func idx(_ b: Double) -> (Int, Double) { let r = BusSprite.bus3DIndex(b); return (r.index, r.residual) }
-        XCTAssertEqual(idx(0).0, 0)
-        XCTAssertEqual(idx(7.4).0, 0); XCTAssertEqual(idx(7.4).1, 7.4, accuracy: 1e-9)
-        XCTAssertEqual(idx(7.6).0, 1); XCTAssertEqual(idx(7.6).1, -7.4, accuracy: 1e-9)
-        XCTAssertEqual(idx(359).0, 0); XCTAssertEqual(idx(359).1, -1, accuracy: 1e-9)
-        XCTAssertEqual(idx(-10).0, 23); XCTAssertEqual(idx(-10).1, 5, accuracy: 1e-9)
-        XCTAssertEqual(idx(720 + 90).0, 6)
-        for b in stride(from: -360.0, through: 720.0, by: 0.7) {
-            let (i, r) = idx(b)
-            XCTAssertTrue((0..<BusSprite.headings).contains(i))
-            XCTAssertLessThanOrEqual(abs(r), 7.5 + 1e-9, "rotirea rămasă prea mare la \(b)")
-        }
-    }
-
-    func testModelNameRoundTrip() throws {
-        let n = BusSprite.bus3DName("#0057b8", 7)
-        XCTAssertEqual(n, "b3-0057B8-7")
-        let p = try XCTUnwrap(BusSprite.parseBus3DName(n))
-        XCTAssertEqual(p.hex, "#0057B8"); XCTAssertEqual(p.index, 7)
-        XCTAssertNil(BusSprite.parseBus3DName("bus-0057B8"))
-        XCTAssertNil(BusSprite.parseBus3DName("b3-0057B8-24"))
-        XCTAssertNil(BusSprite.parseBus3DName("badge-12-0057B8"))
-    }
-
-    /// Toate cele 24 de cadre (bază + mască) sunt în aplicație și se compun într-o imagine de 56 × 56 pt.
-    func testRenderedModelInBundle() throws {
-        XCTAssertTrue(BusSprite.has3DModel)
-        for i in 0..<BusSprite.headings {
-            let n = String(format: "%02d", i)
-            XCTAssertNotNil(UIImage(named: "bus3d-base-\(n)"), "lipsește bus3d-base-\(n)")
-            XCTAssertNotNil(UIImage(named: "bus3d-mask-\(n)"), "lipsește bus3d-mask-\(n)")
-        }
-        let img = try XCTUnwrap(BusSprite.bus3D(color: .systemBlue, index: 6))
-        XCTAssertEqual(img.size.width, 56, accuracy: 0.5)
-        XCTAssertEqual(img.size.height, 56, accuracy: 0.5)
+    func testSingleModelInBundle() throws {
+        XCTAssertTrue(BusSprite.hasModel)
+        XCTAssertNotNil(UIImage(named: "bus-top-base"))
+        XCTAssertNotNil(UIImage(named: "bus-top-mask"))
+        let img = try XCTUnwrap(BusSprite.model(color: .systemBlue))
+        XCTAssertEqual(img.size.width, BusSprite.modelSize.width, accuracy: 0.5)
+        XCTAssertEqual(img.size.height, BusSprite.modelSize.height, accuracy: 0.5)
+        XCTAssertEqual(BusSprite.modelName("#0057b8"), "bm-0057B8")    // o imagine pe culoare de linie
     }
 
     func testFootprintCentredAndSized() {

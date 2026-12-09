@@ -135,7 +135,10 @@ final class FollowLayer {
                                             bus_m: m, delay_s: nil), now: Date())
             let gps = fs.source == "gps"
             let name = BusSprite.etaName(t.big, t.small, live: gps, dark: env.darkMap)
-            if env.image(name, in: style, make: { BusSprite.eta(t.big, t.small, live: gps, dark: env.darkMap) }) { attrs["eta"] = name }
+            if env.image(name, in: style, make: { BusSprite.eta(t.big, t.small, live: gps, dark: env.darkMap) }) {
+                attrs["eta"] = name
+                env.useTransient(name, kind: "eta")
+            }
         }
         sp.attributes = attrs
         stopSrc.shape = sp

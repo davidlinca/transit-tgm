@@ -40,19 +40,30 @@ final class CameraController {
         if env.app.followStop != nil { DispatchQueue.main.async { [weak self] in self?.requestTick?() }; return }
         // altfel: apropiem harta de autobuz, apoi camera merge cu el
         if let map = env.map, let p = env.live.motion.pose(id, now: Date().timeIntervalSince1970) {
-            map.setCenter(p.coordinate, zoomLevel: max(map.zoomLevel, 15.5), animated: true)
+            map.setCenter(p.coordinate, zoomLevel: max(map.zoomLevel, 15.5), animated: animate)
         }
     }
 
-    /// O dată pe secundă, după FollowLayer: dacă urmărim, încadrăm (spre stația ta) sau mergem cu autobuzul.
+    /// Reduce Motion (Setări iPhone → Accesibilitate): camera sare direct, fără animații.
+    private var animate: Bool { !UIAccessibility.isReduceMotionEnabled }
+
+    /// O dată pe secundă, după FollowLayer: dacă urmărim, încadrăm (spre stația ta) sau îl ținem pe autobuz în ecran.
     func tick(fit: [CLLocationCoordinate2D]?, now: TimeInterval) {
         guard case .follow(let id) = owner, let map = env.map else { return }
         if let fit { overview(fit, map: map); return }
-        guard let p = env.live.motion.pose(id, now: now + 1) else { return }
-        // camera merge odată cu autobuzul, liniar, 1 s (harta se mișcă în jurul markerului, ca la Uber)
-        let cam = map.camera
-        cam.centerCoordinate = p.coordinate
-        map.setCamera(cam, withDuration: 1, animationTimingFunction: CAMediaTimingFunction(name: .linear))
+        guard let p = env.live.motion.pose(id, now: now) else { return }
+        // Urmărire „leneșă” (9 dec seara, baterie): înainte camera aluneca odată cu autobuzul în fiecare secundă → harta
+        // se redesena tot timpul (~30 de cadre/s). Acum camera stă pe loc cât timp autobuzul e în zona din mijloc a
+        // hărții (deasupra panoului) și îl recentrează doar când iese din ea – ca la Uber, unde harta nu „curge”.
+        // Estimare (zoom 16, 5 m/s): ~30 → ~11 cadre/s cât timp urmărești un autobuz.
+        let area = map.bounds.inset(by: UIEdgeInsets(top: 110, left: 0, bottom: map.contentInset.bottom, right: 0))
+        guard Self.needsRecenter(map.convert(p.coordinate, toPointTo: map), visible: area) else { return }
+        map.setCenter(p.coordinate, animated: animate)
+    }
+
+    /// Recentrăm când autobuzul iese din dreptunghiul din mijloc (jumătate din lățime și din înălțime).
+    static func needsRecenter(_ pt: CGPoint, visible area: CGRect) -> Bool {
+        !area.insetBy(dx: area.width * 0.25, dy: area.height * 0.25).contains(pt)
     }
 
     /// Camera „de ansamblu”: autobuzul și stația ta în ecran, deasupra panoului. Nu mișcă harta la fiecare secundă:
@@ -73,7 +84,7 @@ final class CameraController {
         }
         map.setVisibleCoordinates(&coords, count: UInt(coords.count),
                                   edgePadding: UIEdgeInsets(top: 150, left: 44, bottom: 44, right: 80),   // + contentInset (MapLibre)
-                                  direction: 0, duration: decision == .urgent ? 0.8 : 1.2,
+                                  direction: 0, duration: animate ? (decision == .urgent ? 0.8 : 1.2) : 0,
                                   animationTimingFunction: CAMediaTimingFunction(name: .easeInEaseOut), completionHandler: nil)
     }
 
@@ -95,20 +106,20 @@ final class CameraController {
         focusedStop = p?.platform_id
         guard let p, let map = env.map else { return }
         owner = .user
-        map.setCenter(.init(latitude: p.lat, longitude: p.lon), zoomLevel: max(map.zoomLevel, 16), animated: true)
+        map.setCenter(.init(latitude: p.lat, longitude: p.lon), zoomLevel: max(map.zoomLevel, 16), animated: animate)
     }
 
     func fit(line bounds: MLNCoordinateBounds) {
         guard let map = env.map else { return }
         owner = .user
         map.setVisibleCoordinateBounds(bounds, edgePadding: UIEdgeInsets(top: 190, left: 40, bottom: 40, right: 70),  // + contentInset
-                                       animated: true, completionHandler: nil)
+                                       animated: animate, completionHandler: nil)
     }
 
     func center(on c: CLLocationCoordinate2D) {
         guard let map = env.map else { return }
         owner = .user
-        map.setCenter(c, zoomLevel: max(map.zoomLevel, 15.5), animated: true)
+        map.setCenter(c, zoomLevel: max(map.zoomLevel, 15.5), animated: animate)
     }
 
     func setPitch(_ on: Bool) {
@@ -116,7 +127,7 @@ final class CameraController {
         let cam = map.camera
         cam.pitch = on ? 55 : 0
         cam.heading = 0
-        map.setCamera(cam, withDuration: 0.5, animationTimingFunction: CAMediaTimingFunction(name: .easeInEaseOut))
+        map.setCamera(cam, withDuration: animate ? 0.5 : 0, animationTimingFunction: CAMediaTimingFunction(name: .easeInEaseOut))
     }
 
     // MARK: Locația mea
@@ -125,7 +136,7 @@ final class CameraController {
         env.app.following = false
         owner = .myLocation
         map.showsUserLocation = true
-        map.setUserTrackingMode(.follow, animated: true, completionHandler: nil)
+        map.setUserTrackingMode(.follow, animated: animate, completionHandler: nil)
         if map.direction != 0 { map.resetNorth() }
         scheduleGPSOff()
     }

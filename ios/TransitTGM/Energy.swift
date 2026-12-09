@@ -5,9 +5,9 @@ import Observation
 ///
 /// | Mod      | Autobuzele se mută | Harta                      | Date                                | Locația ta                          |
 /// |----------|--------------------|----------------------------|-------------------------------------|-------------------------------------|
-/// | Economie | 2–4 ori pe secundă | doar 2D, fără clădiri      | listă la 20 s, fără push; liste ×2  | hartă: oprită după 30 s; Aproape: la 100 m |
-/// | Normal   | 5–20/s după zoom   | 2D / 3D                    | push (~10 s) + listă la 30 s        | hartă: oprită după 2 min; Aproape: la 50 m |
-/// | Fluid    | 15–60/s după zoom  | 2D / 3D, 120 Hz la mișcare | push                                | ca la Normal                        |
+/// | Economie | pași ≤ 2 pt, max 4/s | doar 2D, fără clădiri    | listă la 20 s, fără push; liste ×2  | hartă: oprită după 30 s; Aproape: la 100 m |
+/// | Normal   | pași ≤ 1 pt, max 20/s | 2D / 3D                  | push (~10 s) + listă la 30 s        | hartă: oprită după 2 min; Aproape: la 50 m |
+/// | Fluid    | pași ≤ 0,5 pt, max 60/s | 2D / 3D, 120 Hz la mișcare | push                                | ca la Normal                        |
 ///
 /// Telefonul încins (thermal „serious”) coboară un pas: Fluid → Normal, Normal → Economie.
 enum EnergyMode: String, CaseIterable, Identifiable {
@@ -34,14 +34,7 @@ enum EnergyMode: String, CaseIterable, Identifiable {
         case .fluid: return "Cea mai lină mișcare (până la 60 de cadre pe secundă). Consumă mai mult."
         }
     }
-    /// De câte ori pe secundă mutăm autobuzele, după zoom (un autobuz merge ~5 m/s).
-    func busFPS(zoom: Double) -> Float {
-        switch self {
-        case .economy: return zoom < 16 ? 2 : 4
-        case .normal: return zoom < 14 ? 5 : zoom < 16.5 ? 10 : 20
-        case .fluid: return zoom < 14 ? 15 : zoom < 16 ? 30 : 60
-        }
-    }
+    // De câte ori pe secundă mutăm autobuzele: vezi `FrameRate` (Map/MapRules.swift) – după viteza reală pe ecran.
     /// Pauza dintre reîncărcările listelor (sosiri, linia): dublă în Economie.
     var refreshScale: Double { self == .economy ? 2 : 1 }
 }

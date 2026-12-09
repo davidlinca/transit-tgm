@@ -165,6 +165,15 @@ final class MotionEngine {
         return (sid, k.a0 + (k.a1 - k.a0) * k.u(now))
     }
 
+    /// Viteza afișată în secunda asta (m/s) – harta își alege după ea de câte ori pe secundă redesenează.
+    func speed(_ id: String) -> Double {
+        guard let k = frames[id] else { return 0 }
+        if k.shapeID != nil { return abs(k.a1 - k.a0) }                 // keyframe-ul acoperă exact 1 s
+        let dy = (k.c1.latitude - k.c0.latitude) * 111_320
+        let dx = (k.c1.longitude - k.c0.longitude) * 111_320 * cos(k.c0.latitude * .pi / 180)
+        return hypot(dx, dy)
+    }
+
     /// Se mișcă autobuzul în secunda asta? (harta redesenează doar dacă se mișcă unul din ecran)
     func isMoving(_ id: String, now: TimeInterval) -> Bool {
         guard let k = frames[id] else { return false }

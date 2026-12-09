@@ -32,7 +32,7 @@ enum MapTap {
         }
     }
 
-    static func resolve(at p: CGPoint, map: MLNMapView, env: MapEnv, stops: StopLayer) -> Target? {
+    static func resolve(at p: CGPoint, map: MLNMapView, env: MapEnv, stops: StopLayer, buses: BusLayer) -> Target? {
         let rect = CGRect(x: p.x - radius, y: p.y - radius, width: radius * 2, height: radius * 2)
         func dist(_ c: CLLocationCoordinate2D) -> CGFloat { let q = map.convert(c, toPointTo: map); return hypot(q.x - p.x, q.y - p.y) }
         let now = Date().timeIntervalSince1970
@@ -47,16 +47,18 @@ enum MapTap {
         if let fs = env.app.followStop, !map.visibleFeatures(in: rect, styleLayerIdentifiers: followLayers).isEmpty {
             offerStop(dist(.init(latitude: fs.platform.lat, longitude: fs.platform.lon)), .followStop)
         }
-        // cel mai apropiat autobuz (după centrul machetei; insigna e deasupra lui, deci −24 pt)
+        // cel mai apropiat autobuz (după centrul machetei, acolo unde e DESENAT – cu ocolirea; insigna e deasupra lui,
+        // deci −24 pt)
         var nearBus: (d: CGFloat, target: Target)?
         func offerBus(_ d: CGFloat, _ t: Target) { if nearBus == nil || d < nearBus!.d { nearBus = (d, t) } }
+        func busAt(_ id: String) -> CLLocationCoordinate2D? { buses.displayed[id] ?? env.live.motion.pose(id, now: now)?.coordinate }
         for f in map.visibleFeatures(in: rect, styleLayerIdentifiers: busLayers) {
-            guard let id = f.attribute(forKey: "id") as? String, let pose = env.live.motion.pose(id, now: now) else { continue }
-            offerBus(dist(pose.coordinate), .bus(id, pose.coordinate))
+            guard let id = f.attribute(forKey: "id") as? String, let c = busAt(id) else { continue }
+            offerBus(dist(c), .bus(id, c))
         }
         for f in map.visibleFeatures(in: rect, styleLayerIdentifiers: badgeLayers) {
-            guard let id = f.attribute(forKey: "id") as? String, let pose = env.live.motion.pose(id, now: now) else { continue }
-            offerBus(max(0, dist(pose.coordinate) - 24), .bus(id, pose.coordinate))
+            guard let id = f.attribute(forKey: "id") as? String, let c = busAt(id) else { continue }
+            offerBus(max(0, dist(c) - 24), .bus(id, c))
         }
         switch choose(stop: nearStop?.d, bus: nearBus?.d) {
         case .stop?: return nearStop?.target

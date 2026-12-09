@@ -5,31 +5,23 @@ import CoreLocation
 // Desenele hărții (o dată pe culoare / direcție, la rezoluția ecranului): macheta 3D, macheta 2D de rezervă,
 // insigna liniei, pinii stațiilor, bulele. Pe hartă doar se mută și se rotesc.
 enum BusSprite {
-    // MARK: Macheta 3D (9 dec, ca mașinile din Uber): autobuzul randat din 24 de direcții (din 15 în 15°), cu o
-    // cameră înclinată FIXĂ și lumina fixă (harta nu se rotește, deci umbrele rămân corecte). Imaginile vin din
-    // ios/tools/render_bus3d.py: „baza” (alb, geamuri, roți, umbră + umbrirea zonelor colorate) și „masca” (unde
-    // vine culoarea liniei). Pe telefon facem o singură imagine pe (culoare, direcție), la prima nevoie.
-    static let headings = 24
-    static func bus3DIndex(_ bearing: Double) -> (index: Int, residual: Double) {
-        let step = 360.0 / Double(headings)
-        let b = (bearing.truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360)
-        let i = Int((b / step).rounded()) % headings
-        var r = b - Double(i) * step
-        if r > 180 { r -= 360 }
-        return (i, r)
-    }
-    static func bus3DName(_ hex: String, _ index: Int) -> String {
-        "b3-" + hex.replacingOccurrences(of: "#", with: "").uppercased() + "-\(index)"
-    }
-    /// Nil dacă imaginile modelului lipsesc din pachet (atunci folosim macheta 2D).
-    static func bus3D(color: UIColor, index: Int) -> UIImage? {
-        let n = String(format: "%02d", index)
-        guard let base = UIImage(named: "bus3d-base-\(n)"), let mask = UIImage(named: "bus3d-mask-\(n)") else { return nil }
+    // MARK: Macheta (9 dec seara): UN SINGUR model, văzut de sus, cu lumina de sus (simetrică) – arată la fel în orice
+    // direcție, deci doar se rotește. Înainte (tgm-ios23): 24 de cadre randate din lateral, care se schimbau vizibil la
+    // curbe (David: „unele apar într-un fel și după ce iau curba se schimbă”). Imaginile vin din
+    // ios/tools/render_bus_top.py: „baza” (umbra, geamurile, aerul condiționat, umbrirea) și „masca” (culoarea liniei).
+    // O imagine pe culoare de linie (12 culori ≈ 0,3 MB; înainte până la ~9 MB).
+    /// Mărimea imaginii (pt) și a autobuzului din ea, la scara 1 – pentru ocolirea autobuzelor (Declutter).
+    static let modelSize = CGSize(width: 18, height: 46)
+    static let modelBody = (length: 40.0, width: 12.0)
+    static func modelName(_ hex: String) -> String { "bm-" + hex.replacingOccurrences(of: "#", with: "").uppercased() }
+    /// Nil dacă imaginile lipsesc din pachet (atunci folosim macheta desenată în cod).
+    static func model(color: UIColor) -> UIImage? {
+        guard let base = UIImage(named: "bus-top-base"), let mask = UIImage(named: "bus-top-mask") else { return nil }
         let fmt = UIGraphicsImageRendererFormat.default()
         fmt.scale = base.scale
         return UIGraphicsImageRenderer(size: base.size, format: fmt).image { ctx in
             let r = CGRect(origin: .zero, size: base.size)
-            // culoarea liniei doar unde e masca, apoi baza deasupra (cu umbrirea, geamurile, umbra)
+            // culoarea liniei doar unde e masca, apoi baza deasupra (umbrirea, geamurile, umbra)
             mask.draw(in: r)
             color.setFill()
             ctx.cgContext.setBlendMode(.sourceIn)
@@ -38,14 +30,7 @@ enum BusSprite {
             base.draw(in: r)
         }
     }
-    static var has3DModel: Bool { UIImage(named: "bus3d-base-00") != nil }
-    /// "b3-0057B8-7" → ("#0057B8", 7); nil pentru alte imagini.
-    static func parseBus3DName(_ name: String) -> (hex: String, index: Int)? {
-        let p = name.split(separator: "-")
-        guard p.count == 3, p[0] == "b3", let i = Int(p[2]), (0..<headings).contains(i) else { return nil }
-        return ("#" + String(p[1]), i)
-    }
-
+    static var hasModel: Bool { UIImage(named: "bus-top-base") != nil }
 
     static func name(_ hex: String) -> String { "bus-" + hex.replacingOccurrences(of: "#", with: "").uppercased() }
     static func badgeName(_ label: String, _ hex: String) -> String { "badge-\(label)-" + hex.replacingOccurrences(of: "#", with: "") }

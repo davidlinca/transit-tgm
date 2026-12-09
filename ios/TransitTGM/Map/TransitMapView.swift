@@ -5,7 +5,7 @@ import CoreLocation
 
 /// Harta (MapLibre Native). Coordonatorul doar leagă componentele (ca la Uber):
 /// - StopLayer: traseul liniei alese + stațiile;   - FollowLayer: urmărirea până la stația ta;
-/// - BusLayer: autobuzele (macheta randată, 24 de direcții);   - CameraController: un singur proprietar al camerei;
+/// - BusLayer: autobuzele (un singur model, ocolire laterală);   - CameraController: un singur proprietar al camerei;
 /// - MapTap: cine câștigă o apăsare.
 /// Harta nu se rotește (nordul mereu sus): macheta e randată cu lumina fixă, iar fără busolă o hartă rotită
 /// nu mai are cum să fie îndreptată. Înclinarea e permisă doar în modul 3D.
@@ -22,6 +22,8 @@ struct TransitMapView: UIViewRepresentable {
     let locateTick: Int
     let bottomInset: CGFloat
     let energy: EnergyMode
+    /// Harta e acoperită (panoul tras sus, căutare, setări, liste) → autobuzele se desenează cel mult de 2 ori pe secundă.
+    var covered = false
 
     func makeCoordinator() -> Coordinator { Coordinator(live: live, app: app) }
 
@@ -49,6 +51,7 @@ struct TransitMapView: UIViewRepresentable {
         c.buses.showIdle = showIdle
         c.fallbackURL = fallbackURL
         c.energy = energy
+        c.covered = covered
         c.setActive(app.tab == .map)
         let wanted = c.failedStyles.contains(styleURL) ? fallbackURL : styleURL
         if map.styleURL != wanted { map.styleURL = wanted }
@@ -192,28 +195,24 @@ struct TransitMapView: UIViewRepresentable {
 
         @objc private func appActive() { guard active else { return }; env.live.motion.resync(); tick(); link?.isPaused = false }
         @objc private func appInactive() { link?.isPaused = true; camera.released() }
-        /// Memorie puțină: scoatem din stil machetele colorate care nu sunt pe ecran (se refac la nevoie).
-        @objc private func memoryWarning() { if let style = map?.style { env.evictModels(in: style, keep: 0, idle: 2) } }
+        /// Memorie puțină: scoatem imaginile care se schimbă des (bulele) și nu mai sunt pe ecran.
+        @objc private func memoryWarning() { if let style = map?.style { env.pruneTransient(in: style) } }
 
-        /// O imagine lipsă din stil (ex. o machetă scoasă de bugetul de memorie, dar încă cerută de un autobuz
-        /// desenat): o refacem pe loc, în loc să dispară autobuzul de pe hartă.
-        func mapView(_ mapView: MLNMapView, didFailToLoadImage imageName: String) -> UIImage? {
-            guard let m = BusSprite.parseBus3DName(imageName),
-                  let img = BusSprite.bus3D(color: UIColor(hex: m.hex) ?? .systemGray, index: m.index) else { return nil }
-            env.images.insert(imageName)
-            env.touchModel(imageName, at: CACurrentMediaTime())
-            return img
-        }
-
-        /// De câte ori pe secundă mutăm autobuzele: după modul de consum și zoom (`EnergyMode.busFPS`).
-        @objc private func updateFrameRate() {
-            DispatchQueue.main.async { [weak self] in
-                guard let self, let link = self.link else { return }
-                let z = self.map?.zoomLevel ?? 14
-                var fps = self.energy.busFPS(zoom: z)
-                if self.env.threeD, z >= 15.5 { fps = min(fps, self.energy == .fluid ? 20 : 10) }   // macheta ridicată costă mai mult
-                link.preferredFrameRateRange = CAFrameRateRange(minimum: max(1, fps / 2), maximum: fps, preferred: fps)
-            }
+        /// De câte ori pe secundă mutăm autobuzele: după viteza reală a celui mai rapid autobuz din ecran (`FrameRate`),
+        /// mai des cât timp se rotește / ocolește ceva sau se mișcă harta, cel mult 2/s când harta e acoperită.
+        private var lastFPS: Float = -1
+        private var lastAnimating = false
+        private var cameraMoving = false
+        var covered = false { didSet { if covered != oldValue { updateFrameRate() } } }
+        private func updateFrameRate() {
+            guard let link, let map else { return }
+            let fps = FrameRate.buses(maxSpeed: buses.maxVisibleSpeed, metersPerPoint: map.metersPerPoint(atLatitude: map.centerCoordinate.latitude),
+                                      mode: energy, animating: buses.animating, cameraMoving: cameraMoving, covered: covered,
+                                      threeDClose: env.threeD && map.zoomLevel >= 15.5)
+            MapDiagnostics.shared.target(fps: fps, speed: buses.maxVisibleSpeed, dodging: buses.dodging)
+            guard fps != lastFPS else { return }
+            lastFPS = fps
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: max(1, fps / 2), maximum: fps, preferred: fps)
         }
 
         private func tick() {
@@ -221,10 +220,11 @@ struct TransitMapView: UIViewRepresentable {
             let t0 = CACurrentMediaTime()
             env.live.motion.tick()
             buses.prune()
-            if let style = map?.style { env.evictModels(in: style) }
+            if let style = map?.style { env.pruneTransient(in: style) }
             let now = Date().timeIntervalSince1970
             let fit = follow.update(now: now)
             camera.tick(fit: fit, now: now)
+            updateFrameRate()
             MapDiagnostics.shared.tick(ms: (CACurrentMediaTime() - t0) * 1000)
         }
 
@@ -234,7 +234,9 @@ struct TransitMapView: UIViewRepresentable {
             let now = Date().timeIntervalSince1970 + (l.targetTimestamp - t0)
             let updated = buses.render(l.targetTimestamp, now: now)
             MapDiagnostics.shared.frame(ms: (CACurrentMediaTime() - t0) * 1000, updated: updated,
-                                        buses: buses.drawn, images: env.images.count, models: env.modelCount)
+                                        buses: buses.drawn, images: env.images.count)
+            // o rotire / ocolire tocmai a început sau s-a terminat → ritmul se schimbă imediat, nu la secunda următoare
+            if buses.animating != lastAnimating { lastAnimating = buses.animating; updateFrameRate() }
         }
 
         // MARK: Camera
@@ -244,11 +246,13 @@ struct TransitMapView: UIViewRepresentable {
                                                   .gestureOneFingerZoom, .gestureTilt]
             if !reason.intersection(gesture).isEmpty { camera.userTookOver() }
             env.redrawUntil = CACurrentMediaTime() + 0.5
+            if !cameraMoving { cameraMoving = true; updateFrameRate() }
         }
 
         func mapViewRegionIsChanging(_ mapView: MLNMapView) { env.redrawUntil = CACurrentMediaTime() + 0.3 }
 
         func mapView(_ mapView: MLNMapView, regionDidChangeAnimated animated: Bool) {
+            cameraMoving = false
             updateFrameRate()
             let c = mapView.centerCoordinate, b = mapView.visibleCoordinateBounds
             let r = CLLocation(latitude: c.latitude, longitude: c.longitude)
@@ -260,7 +264,7 @@ struct TransitMapView: UIViewRepresentable {
         @objc func tap(_ g: UITapGestureRecognizer) {
             guard let map else { return }
             let app = env.app
-            switch MapTap.resolve(at: g.location(in: map), map: map, env: env, stops: stops) {
+            switch MapTap.resolve(at: g.location(in: map), map: map, env: env, stops: stops, buses: buses) {
             case .bus(let id, let c)?:
                 app.selectedStop = nil
                 if id != app.selectedVehicleID { app.followStop = nil; app.followRemaining = nil }
