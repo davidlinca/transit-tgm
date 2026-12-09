@@ -18,6 +18,10 @@ targets:
     sources: [TransitTGM]
     dependencies:
       - package: MapLibre
+    # ⌘U rulează testele unitare (TransitTGMTests)
+    scheme:
+      testTargets:
+        - TransitTGMTests
     info:
       path: TransitTGM/Info.plist
       properties:
@@ -40,6 +44,21 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: ro.transittgm.app
         MARKETING_VERSION: "0.1"
         CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.10"
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
+  # Testele unitare (9 dec): logica fără rețea – mișcarea autobuzelor (Kalman, niciodată înapoi), traseele,
+  # textele de sosire, regula de apăsare, camera, bugetul de imagini, macheta 3D. Rulare: ⌘U în Xcode.
+  TransitTGMTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [TransitTGMTests]
+    dependencies:
+      - target: TransitTGM
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ro.transittgm.app.tests
+        GENERATE_INFOPLIST_FILE: "YES"
         SWIFT_VERSION: "5.10"
         TARGETED_DEVICE_FAMILY: "1"
         CODE_SIGN_STYLE: Automatic

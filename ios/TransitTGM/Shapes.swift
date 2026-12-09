@@ -39,6 +39,9 @@ struct RouteShape {
 
     /// Prima trecere pe lângă `p` după `from` (m pe traseu): pe traseele în buclă o stație poate fi atinsă de două ori,
     /// iar pe noi ne interesează următoarea. Nil dacă traseul nu trece la ≤ `maxDist` m de punct.
+    /// Dacă stația e chiar în urma lui `from`, întoarce `from` (FollowLayer: „autobuzul a trecut de stația ta”).
+    /// Verificat pe date (9 dec): din 1.130 de perechi traseu–peron, 11 au o a doua trecere la ≤ 80 m, dar toate pe
+    /// o stradă vecină (34–75 m) și nicio stație nu e servită de două ori pe cursă → regula rămâne așa.
     func projectAhead(_ p: CLLocationCoordinate2D, from: Double, maxDist: Double = 80) -> Double? {
         guard coords.count > 1 else { return nil }
         let px = p.longitude * kx, py = p.latitude * ky
@@ -106,6 +109,12 @@ final class ShapeStore {
               let rows = try? JSONDecoder().decode([Row].self, from: data) else { return }
         try? data.write(to: file)
         apply(rows)
+    }
+
+    /// Un traseu pus direct (testele unitare; fără rețea).
+    func add(_ id: String, _ shape: RouteShape, route: String? = nil) {
+        shapes[id] = shape
+        if let route { routeOf[id] = route }
     }
 
     private func apply(_ rows: [Row]) {

@@ -38,6 +38,11 @@ final class LiveStore {
     @ObservationIgnored private let realtime = RealtimeClient()
     /// Ultima poziție GPS pe vehicul (din push) – în afara observării, ca SwiftUI să nu se redeseneze la fiecare mesaj.
     @ObservationIgnored private(set) var lastGPS: [String: Date] = [:]
+    /// Pentru modul diagnostic (Setări): ultimul mesaj push, ultima listă completă (cât a durat, câți octeți).
+    @ObservationIgnored private(set) var lastPushAt: Date?
+    @ObservationIgnored private(set) var lastRefreshAt: Date?
+    @ObservationIgnored private(set) var lastRefreshMs: Double = 0
+    @ObservationIgnored private(set) var lastRefreshBytes = 0
 
     init() {
         let s = ShapeStore(); shapes = s; motion = MotionEngine(shapes: s)
@@ -84,6 +89,7 @@ final class LiveStore {
     func stop() { task?.cancel(); task = nil; realtime.stop() }
 
     private func ingest(_ p: RealtimeClient.Position) {
+        lastPushAt = Date()
         guard let v = vehicles[p.id] else { return }          // autobuz nou → apare la următoarea listă completă
         lastGPS[p.id] = p.gpsTime
         motion.update(id: p.id, lat: p.lat, lon: p.lon, shapeID: v.shape_id, gpsTime: p.gpsTime, receivedAt: Date())
@@ -104,9 +110,11 @@ final class LiveStore {
         req.setValue(Config.supabaseKey, forHTTPHeaderField: "apikey")
         req.setValue("Bearer \(Config.supabaseKey)", forHTTPHeaderField: "Authorization")
         req.timeoutInterval = 8
+        let started = Date()
         do {
             let (data, resp) = try await URLSession.shared.data(for: req)
             guard (resp as? HTTPURLResponse)?.statusCode == 200 else { error = "Serverul nu răspunde"; return }
+            lastRefreshAt = Date(); lastRefreshMs = Date().timeIntervalSince(started) * 1000; lastRefreshBytes = data.count
             // un rând stricat nu strică toată lista (îl sărim)
             let rows = try decoder.decode([Lossy<Vehicle>].self, from: data).compactMap(\.value)
             let now = Date()

@@ -6,6 +6,7 @@ struct SettingsSheet: View {
     @AppStorage("theme") private var theme = AppTheme.system.rawValue
     @AppStorage("mapStyle") private var mapStyle = MapStyleChoice.auto.rawValue
     @AppStorage("showStops") private var showStops = true
+    @AppStorage("diag") private var diag = false
     @Environment(EnergyStore.self) private var energy
 
     var body: some View {
@@ -44,6 +45,13 @@ struct SettingsSheet: View {
                         ForEach(MapStyleChoice.allCases, id: \.rawValue) { Text($0.title).tag($0.rawValue) }
                     }
                     Toggle("Arată stațiile", isOn: $showStops)
+                }
+                Section {
+                    Toggle("Mod diagnostic", isOn: $diag)
+                } header: {
+                    Text("Pentru testare")
+                } footer: {
+                    Text("Arată pe hartă cât costă desenarea (ms pe cadru, actualizări pe secundă), câte autobuze și machete sunt desenate și cât de proaspete sunt datele.")
                 }
                 Section {
                     LabeledContent("Date autobuze", value: "Transport Local SA (harta publică)")
