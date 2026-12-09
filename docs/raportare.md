@@ -81,7 +81,7 @@ Prima variantă aduna histogramele cu un agregat care ținea în memorie o copie
 
 ## Pașii următori
 
-1. Pagina „Raport” pe web (perioade, comparație, filtre) + pagina „Raport trimestrial” + export PDF / XLSX.
+1. ~~Pagina „Raport” pe web~~ – gata (9 dec, 22:20): `web/raport.html` → `/raport`. Perioade: luna curentă, luna trecută, trimestru, interval. Filtre: linie, sens, tip zi. Comparație cu săgeți, calitatea datelor la vedere, topuri, tabel pe linii, metodologie. Raportul trimestrial are antet pentru ADITP. Export CSV (`;`, zecimale cu virgulă, pentru Excel în română) și tipărire curată (Print → PDF, A4). Rămâne de făcut un export XLSX nativ, dacă e nevoie.
 2. Sumarul săptămânal trimis automat (e-mail sau WhatsApp) lunea dimineața.
 3. Anexa 10 (HCL 269/2025 sau cerere în baza Legii 544/2001) → aliniere în `rpt_indicators`.
 4. Conturi cu roluri (operator / ADITP / dispecer) → acces la rapoarte și la registrul de reclamații.
