@@ -230,7 +230,7 @@ struct NearbyScreen: View {
                 }
             } header: {
                 if let a = address, !a.isEmpty {
-                    Label("Lângă \(a)", systemImage: "location.fill").textCase(nil).font(.subheadline)
+                    Label("Lângă \(a)", systemImage: "location.fill").textCase(nil).font(.onest(.subheadline))
                 } else {
                     Text("Lângă tine").textCase(nil)
                 }
@@ -253,15 +253,15 @@ struct NearbyRow: View {
             HStack(alignment: .center, spacing: 12) {
                 RouteBadge(label: line.route_short_name ?? "–", color: line.route_color, text: line.route_text_color)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(line.headsign.map { "spre \($0)" } ?? "—").font(.headline).lineLimit(1)
+                    Text(line.headsign.map { "spre \($0)" } ?? "—").font(.onest(.headline)).lineLimit(1)
                     Label("din stația \(line.stop_name) · \(line.walk_m) m · \(walk) min", systemImage: "figure.walk")
-                        .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                        .font(.onest(.subheadline)).foregroundStyle(.secondary).lineLimit(1)
                     if let v = best?.0, v.source == "gps", let nr = v.vehicle_id {
-                        Text("Nr. \(nr)").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                        Text("Nr. \(nr)").font(.onest(.caption, .medium)).foregroundStyle(.secondary)
                             .padding(.horizontal, 6).padding(.vertical, 1)
                             .background(Color.secondary.opacity(0.12), in: Capsule())
                     }
-                    if let s = best?.1 { statusText(s).font(.subheadline.weight(.semibold)) }
+                    if let s = best?.1 { statusText(s).font(.onest(.subheadline, .semibold)) }
                 }
                 Spacer(minLength: 4)
                 if let d = best?.0 { etaView(d, now: ctx.date, missed: best?.1 == .missed) }
@@ -285,14 +285,14 @@ struct NearbyRow: View {
         let next = line.departures.first { $0.arrival_at > d.arrival_at }
         return VStack(alignment: .trailing, spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: 2) {
-                Text(t.big).font(.title2.weight(.bold)).monospacedDigit()
-                if let s = t.small { Text(s).font(.caption.weight(.semibold)) }
+                Text(t.big).font(.onest(.title2, .bold)).monospacedDigit()
+                if let s = t.small { Text(s).font(.onest(.caption, .semibold)) }
             }
             .foregroundStyle(missed ? Color.secondary : d.source == "gps" ? Color.green : Color.primary)
             SourceTag(source: d.source)
             if let n = next {
                 let nt = Catch.etaText(n, now: now)
-                Text("apoi \(nt.big)\(nt.small.map { " " + $0 } ?? "")").font(.caption).foregroundStyle(.secondary)
+                Text("apoi \(nt.big)\(nt.small.map { " " + $0 } ?? "")").font(.onest(.caption)).foregroundStyle(.secondary)
             }
         }
     }
@@ -305,13 +305,13 @@ struct SourceTag: View {
         switch source {
         case "gps":
             Label("live", systemImage: "dot.radiowaves.up.forward").labelStyle(.titleAndIcon)
-                .font(.caption2.weight(.bold)).foregroundStyle(.green)
+                .font(.onest(.caption2, .bold)).foregroundStyle(.green)
         case "estimat":
-            Text("estimat").font(.caption2.weight(.semibold)).foregroundStyle(.orange)
+            Text("estimat").font(.onest(.caption2, .semibold)).foregroundStyle(.orange)
         case "neconfirmat":
-            Text("neconfirmat").font(.caption2).foregroundStyle(.secondary)
+            Text("neconfirmat").font(.onest(.caption2)).foregroundStyle(.secondary)
         default:
-            Text("orar").font(.caption2).foregroundStyle(.secondary)
+            Text("orar").font(.onest(.caption2)).foregroundStyle(.secondary)
         }
     }
 }

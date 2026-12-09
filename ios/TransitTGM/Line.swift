@@ -63,7 +63,7 @@ struct LineView: View {
                     Spacer()
                     if !buses.isEmpty {
                         Label("\(buses.count) live", systemImage: "dot.radiowaves.up.forward")
-                            .font(.subheadline.weight(.semibold)).foregroundStyle(.green)
+                            .font(.onest(.subheadline, .semibold)).foregroundStyle(.green)
                     }
                 }
                 .listRowBackground(Color.clear)
@@ -122,12 +122,12 @@ struct LineView: View {
     private var title: some View {
         HStack(spacing: 8) {
             RouteBadge(label: route.short_name, color: route.display_color, text: route.display_text_color, size: .small)
-            Text(pattern.map { "spre \($0.toward)" } ?? "Linia \(route.short_name)").font(.headline).lineLimit(1)
+            Text(pattern.map { "spre \($0.toward)" } ?? "Linia \(route.short_name)").font(.onest(.headline)).lineLimit(1)
         }
     }
     private var star: some View {
         Button { favs.toggle(line: route.route_id) } label: {
-            Image(systemName: favs.isFavorite(line: route.route_id) ? "star.fill" : "star").font(.title3)
+            Image(systemName: favs.isFavorite(line: route.route_id) ? "star.fill" : "star").font(.onest(.title3))
         }
         .foregroundStyle(.yellow)
         .accessibilityLabel(favs.isFavorite(line: route.route_id) ? "Scoate linia de la favorite" : "Adaugă linia la favorite")
@@ -138,7 +138,7 @@ struct LineView: View {
             Spacer(minLength: 0)
             star.buttonStyle(.plain).frame(width: 36, height: 36)
             if let onClose {
-                Button(action: onClose) { Image(systemName: "xmark").font(.subheadline.weight(.bold)).frame(width: 32, height: 32) }
+                Button(action: onClose) { Image(systemName: "xmark").font(.onest(.subheadline, .bold)).frame(width: 32, height: 32) }
                     .buttonStyle(.plain).background(.thinMaterial, in: Circle()).accessibilityLabel("Închide linia")
             }
         }
@@ -229,19 +229,19 @@ private struct StopTimelineRow: View {
             }
             .frame(width: 22)
             VStack(alignment: .leading, spacing: 3) {
-                Text(name).font(first || last ? .body.weight(.semibold) : .body)
+                Text(name).font(first || last ? .onest(.body, .semibold) : .onest(.body))
                 ForEach(busesAtStop) { b in BusChip(bus: b, color: color, text: "în stație") }
             }
             Spacer(minLength: 4)
             if !busesAtStop.isEmpty {
-                Text("în stație").font(.subheadline.weight(.bold)).foregroundStyle(.green)
+                Text("în stație").font(.onest(.subheadline, .bold)).foregroundStyle(.green)
             } else if let e = eta, !last || e.source == "gps" {
                 let t = Catch.etaText(Departure(arrival_at: e.arrival_at, source: e.source, vehicle_id: e.vehicle_id,
                                                 trip_id: nil, bus_m: nil, delay_s: nil), now: now)
                 VStack(alignment: .trailing, spacing: 1) {
                     HStack(alignment: .firstTextBaseline, spacing: 2) {
-                        Text(t.big).font(.headline).monospacedDigit()
-                        if let sm = t.small { Text(sm).font(.caption2.weight(.semibold)) }
+                        Text(t.big).font(.onest(.headline)).monospacedDigit()
+                        if let sm = t.small { Text(sm).font(.onest(.caption2, .semibold)) }
                     }
                     .foregroundStyle(e.source == "gps" ? Color.green : e.source == "neconfirmat" ? Color.secondary : Color.primary)
                     if e.source != "gps" { SourceTag(source: e.source) }
@@ -262,7 +262,7 @@ private struct BusBetweenRow: View {
         HStack(spacing: 14) {
             ZStack {
                 Rectangle().fill(Color(hex: color) ?? .brand).frame(width: 4)
-                Image(systemName: "bus.fill").font(.caption.weight(.bold)).foregroundStyle(.white)
+                Image(systemName: "bus.fill").font(.onest(.caption, .bold)).foregroundStyle(.white)
                     .frame(width: 22, height: 22)
                     .background(Color(hex: color) ?? .brand, in: Circle())
             }
@@ -283,10 +283,10 @@ private struct BusChip: View {
     let text: String?
     var body: some View {
         HStack(spacing: 4) {
-            Image(systemName: "dot.radiowaves.up.forward").font(.caption2.weight(.bold)).foregroundStyle(.green)
-            Text(bus.id).font(.caption.weight(.semibold)).monospacedDigit()
+            Image(systemName: "dot.radiowaves.up.forward").font(.onest(.caption2, .bold)).foregroundStyle(.green)
+            Text(bus.id).font(.onest(.caption, .semibold)).monospacedDigit()
             Text([text, bus.delayText.isEmpty ? nil : bus.delayText].compactMap { $0 }.joined(separator: " · "))
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.onest(.caption)).foregroundStyle(.secondary)
         }
         .padding(.horizontal, 8).padding(.vertical, 4)
         .background(.thinMaterial, in: Capsule())
@@ -337,7 +337,7 @@ struct TimetableView: View {
                                     Text(r.departs).frame(maxWidth: .infinity)
                                     Text(r.arrives).frame(maxWidth: .infinity).foregroundStyle(.secondary)
                                 }
-                                .font(.body.monospacedDigit().weight(i == nextIndex ? .bold : .regular))
+                                .font(.onest(.body, i == nextIndex ? .bold : .regular).monospacedDigit())
                                 .foregroundStyle(nextIndex.map { i < $0 } ?? false ? .secondary : .primary)
                                 .listRowBackground(i == nextIndex ? (Color(hex: route.display_color) ?? .brand).opacity(0.15) : nil)
                                 .id(i)
@@ -347,7 +347,7 @@ struct TimetableView: View {
                                 Text(pattern.from_name ?? "Plecare").frame(maxWidth: .infinity)
                                 Text(pattern.toward).frame(maxWidth: .infinity)
                             }
-                            .font(.subheadline.weight(.semibold)).textCase(nil)
+                            .font(.onest(.subheadline, .semibold)).textCase(nil)
                         } footer: {
                             Text("Orarul publicat de Transport Local (GTFS). Autobuzele pot întârzia – sosirile live le vezi în stații și pe hartă.")
                         }

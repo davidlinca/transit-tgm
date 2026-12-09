@@ -28,6 +28,13 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         # modul Fluid: harta și autobuzele pot folosi 120 Hz pe ecranele ProMotion
         CADisableMinimumFrameDurationOnPhone: true
+        # fontul Onest (SIL OFL), inclus în aplicație
+        UIAppFonts:
+          - Onest-Regular.ttf
+          - Onest-Medium.ttf
+          - Onest-SemiBold.ttf
+          - Onest-Bold.ttf
+          - Onest-ExtraBold.ttf
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ro.transittgm.app

@@ -11,6 +11,8 @@ struct TransitTGMApp: App {
     @AppStorage("theme") private var theme = AppTheme.system.rawValue
     @Environment(\.scenePhase) private var scenePhase
 
+    init() { Onest.applyAppearance() }       // titluri, tab bar, controale UIKit în Onest
+
     var body: some Scene {
         WindowGroup {
             RootView()
@@ -20,6 +22,7 @@ struct TransitTGMApp: App {
                 .environment(catalog)
                 .environment(favs)
                 .environment(energy)
+                .font(.onest(.body))                         // fontul implicit al aplicației: Onest
                 .preferredColorScheme(AppTheme(rawValue: theme)?.scheme)
                 .onAppear { Task { await catalog.load() } }
                 // Datele live (push + listă) doar cât timp harta e pe ecran și aplicația e activă;
@@ -42,7 +45,8 @@ struct TransitTGMApp: App {
     }
 }
 
-/// Două pagini: „Aproape” (ce prind de lângă mine) și „Hartă” (harta interactivă).
+/// Patru pagini: „Aproape” (ce prind de lângă mine), „Hartă”, „Alerte”, „Favorite” (+ planificare, mai târziu).
+/// Tab bar-ul nativ: pe iOS 26 e automat capsula plutitoare „Liquid Glass” din design.
 struct RootView: View {
     @Environment(AppState.self) private var app
     var body: some View {
@@ -54,6 +58,12 @@ struct RootView: View {
             MapScreen()
                 .tabItem { Label("Hartă", systemImage: "map") }
                 .tag(AppState.Tab.map)
+            AlertsScreen()
+                .tabItem { Label("Alerte", systemImage: "bell") }
+                .tag(AppState.Tab.alerts)
+            SavedScreen()
+                .tabItem { Label("Favorite", systemImage: "star") }
+                .tag(AppState.Tab.saved)
         }
         .tint(.brand)
     }
@@ -62,7 +72,7 @@ struct RootView: View {
 /// Starea comună a navigării: ce e selectat pe hartă și cine controlează camera.
 @Observable
 final class AppState {
-    enum Tab: Hashable { case nearby, map }
+    enum Tab: Hashable { case nearby, map, alerts, saved }
     var tab: Tab = .nearby
     /// Autobuzul selectat pe hartă (card jos) și dacă harta îl urmărește.
     var selectedVehicleID: String?

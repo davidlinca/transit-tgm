@@ -31,19 +31,19 @@ struct StopCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
-                Image(systemName: "mappin.circle.fill").font(.title2).foregroundStyle(Color.brand)
+                Image(systemName: "mappin.circle.fill").font(.onest(.title2)).foregroundStyle(Color.brand)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(platform.name).font(.headline).lineLimit(1)
-                    Text("Ambele sensuri").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                    Text(platform.name).font(.onest(.headline)).lineLimit(1)
+                    Text("Ambele sensuri").font(.onest(.subheadline)).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer(minLength: 0)
-                Button(action: onClose) { Image(systemName: "xmark").font(.subheadline.weight(.bold)).frame(width: 32, height: 32) }
+                Button(action: onClose) { Image(systemName: "xmark").font(.onest(.subheadline, .bold)).frame(width: 32, height: 32) }
                     .buttonStyle(.plain).background(.thinMaterial, in: Circle()).accessibilityLabel("Închide")
             }
             if !loaded {
                 ProgressView().frame(maxWidth: .infinity, minHeight: 60)
             } else if arrivals.isEmpty {
-                Text("Nicio sosire în următoarea oră.").font(.subheadline).foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 50)
+                Text("Nicio sosire în următoarea oră.").font(.onest(.subheadline)).foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 50)
             } else {
                 TimelineView(.periodic(from: .now, by: 15)) { ctx in
                     VStack(spacing: 0) {
@@ -97,10 +97,10 @@ struct StopCard: View {
         let live = a.source == "gps"
         return HStack(spacing: 10) {
             RouteBadge(label: a.route_short_name ?? "–", color: a.route_color, text: a.route_text_color, size: .small)
-            Text(a.headsign.map { "spre \($0)" } ?? "—").font(.subheadline.weight(.medium)).lineLimit(1)
+            Text(a.headsign.map { "spre \($0)" } ?? "—").font(.onest(.subheadline, .medium)).lineLimit(1)
             Spacer(minLength: 4)
             SourceTag(source: a.source)
-            Text(t.big + (t.small.map { " " + $0 } ?? "")).font(.subheadline.weight(.bold)).monospacedDigit()
+            Text(t.big + (t.small.map { " " + $0 } ?? "")).font(.onest(.subheadline, .bold)).monospacedDigit()
                 .foregroundStyle(live ? Color.green : a.source == "neconfirmat" ? Color.secondary : Color.primary)
         }
         .padding(.vertical, 8)

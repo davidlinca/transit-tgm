@@ -136,15 +136,15 @@ private struct FavStopRow: View {
             if let s = stop { app.select(line: nil); app.selectedStop = s.platform; app.tab = .map } else { onAdd() }
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: icon).font(.body.weight(.semibold)).foregroundStyle(.white)
+                Image(systemName: icon).font(.onest(.body, .semibold)).foregroundStyle(.white)
                     .frame(width: 34, height: 34).background(Color.brand, in: Circle())
                 VStack(alignment: .leading, spacing: 4) {
                     Text(title.map { t in stop.map { "\(t) · \($0.name)" } ?? t } ?? stop?.name ?? "")
-                        .font(.body.weight(.semibold)).lineLimit(1)
+                        .font(.onest(.body, .semibold)).lineLimit(1)
                     if stop == nil {
-                        Text("Adaugă stația").font(.subheadline).foregroundStyle(Color.brand)
+                        Text("Adaugă stația").font(.onest(.subheadline)).foregroundStyle(Color.brand)
                     } else if arrivals.isEmpty {
-                        Text("Nicio sosire în următoarea oră").font(.subheadline).foregroundStyle(.secondary)
+                        Text("Nicio sosire în următoarea oră").font(.onest(.subheadline)).foregroundStyle(.secondary)
                     } else {
                         TimelineView(.periodic(from: .now, by: 15)) { ctx in
                             HStack(spacing: 10) {
@@ -152,7 +152,7 @@ private struct FavStopRow: View {
                                     let t = Catch.etaText(a.asDeparture, now: ctx.date)
                                     HStack(spacing: 4) {
                                         RouteBadge(label: a.route_short_name ?? "–", color: a.route_color, text: a.route_text_color, size: .small)
-                                        Text(t.big + (t.small.map { " " + $0 } ?? "")).font(.subheadline.weight(.semibold)).monospacedDigit()
+                                        Text(t.big + (t.small.map { " " + $0 } ?? "")).font(.onest(.subheadline, .semibold)).monospacedDigit()
                                             .foregroundStyle(a.source == "gps" ? Color.green : Color.primary)
                                     }
                                 }

@@ -67,14 +67,21 @@ struct MapScreen: View {
 
             VStack(spacing: 10) {
                 topBar
-                HStack { Spacer(); mapButtons }
+                HStack { StatusPill(count: liveCount, error: live.error, push: live.isPushLive, economy: energy.mode == .economy); Spacer() }
+                    .padding(.top, 6)                    // 16 pt sub căutare, ca în design
                 Spacer()
+                // butoanele hărții: jos-dreapta, deasupra panoului (ascunse când panoul e tras sus)
+                if !(panelKind != nil && detent == .large) {
+                    HStack { Spacer(); mapButtons }
+                        .padding(.bottom, panelKind != nil ? panelVisible + 2 : 6)
+                        .transition(.opacity)
+                }
                 if panelKind == nil {
                     bottomPanel
                         .background(GeometryReader { g in Color.clear.preference(key: PanelHeight.self, value: g.size.height) })
                 }
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 16)
             .padding(.bottom, 8)
             .animation(.spring(duration: 0.35), value: app.selectedVehicleID)
 
@@ -125,44 +132,57 @@ struct MapScreen: View {
     }
 
     // Setări + căutare (sus). Când e aleasă o linie, bara arată linia și un „x”.
+    // Design (David, Figma 9 dec): sus meniul (cerc) + căutarea (capsulă), sub ele pastila „N autobuze live”;
+    // jos-dreapta trei butoane rotunde: 3D, straturi, locația mea (plin, accent).
     private var topBar: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 16) {
             Button { showSettings = true } label: {
-                Image(systemName: "gearshape.fill").font(.body.weight(.semibold)).frame(width: 46, height: 46)
+                Image(systemName: "line.3.horizontal").font(.onest(size: 20, .medium))
+                    .frame(width: 48, height: 48)
             }
-            .buttonStyle(.plain).background(.regularMaterial, in: Circle()).accessibilityLabel("Setări")
+            .buttonStyle(MapCircleStyle(size: 48))
+            .accessibilityLabel("Meniu și setări")
 
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 Button { if app.lineFilter != nil { app.selectedStop = nil; detent = .medium } else { showSearch = true } } label: {
-                    HStack(spacing: 10) {
+                    HStack(spacing: 8) {
                         if let r = app.lineFilter {
                             RouteBadge(label: r.short_name, color: r.display_color, text: r.display_text_color, size: .small)
-                            Text("Linia \(r.short_name)").font(.body.weight(.semibold))
+                            Text("Linia \(r.short_name)").font(.onest(.body, .semibold)).foregroundStyle(Color.mapInk)
                         } else {
-                            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                            Text("Caută stație sau linie").foregroundStyle(.secondary)
+                            Image(systemName: "magnifyingglass").font(.onest(size: 16, .medium)).foregroundStyle(Color.mapPlaceholder)
+                            Text("Caută o linie sau stație").font(.onest(size: 16)).foregroundStyle(Color.mapPlaceholder)
                         }
                         Spacer(minLength: 0)
                     }
-                    .frame(maxWidth: .infinity, minHeight: 46)
+                    .frame(maxWidth: .infinity, minHeight: 48)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 if app.lineFilter != nil {
                     Button { app.select(line: nil) } label: {
-                        Image(systemName: "xmark.circle.fill").font(.title3).foregroundStyle(.secondary).frame(width: 36, height: 46)
+                        Image(systemName: "xmark.circle.fill").font(.onest(.title3)).foregroundStyle(Color.mapPlaceholder).frame(width: 36, height: 48)
                     }
                     .buttonStyle(.plain).accessibilityLabel("Toate liniile")
                 }
             }
-            .padding(.leading, 16).padding(.trailing, app.lineFilter == nil ? 16 : 4)
-            .background(.regularMaterial, in: Capsule())
+            .padding(.leading, 14).padding(.trailing, app.lineFilter == nil ? 14 : 4)
+            .background(Capsule().fill(Color.mapSurface).mapShadow())   // umbra doar pe capsulă, nu pe text
         }
     }
 
-    // Straturi, 2D/3D, locația mea (dreapta, sub căutare) – ca la Google Maps.
+    // 3D, straturi, locația mea – cercuri separate, jos-dreapta (ca în design).
     private var mapButtons: some View {
-        VStack(spacing: 0) {
+        VStack(spacing: 16) {
+            Button { is3D.toggle() } label: {
+                Text(is3D && energy.mode != .economy ? "2D" : "3D").font(.onest(size: 17, .bold))
+                    .frame(width: 54, height: 54)
+            }
+            .buttonStyle(MapCircleStyle(size: 54))
+            .disabled(energy.mode == .economy)            // Economie: doar 2D, fără clădiri
+            .opacity(energy.mode == .economy ? 0.45 : 1)
+            .accessibilityLabel(energy.mode == .economy ? "3D oprit în modul Economie" : is3D ? "Hartă 2D" : "Hartă 3D")
+
             Menu {
                 Picker("Stil hartă", selection: $styleRaw) {
                     ForEach(MapStyleChoice.allCases, id: \.rawValue) { Text($0.title).tag($0.rawValue) }
@@ -175,25 +195,20 @@ struct MapScreen: View {
                     }
                 }
             } label: {
-                Image(systemName: "square.3.layers.3d").frame(width: 46, height: 46)
+                Image(systemName: "square.3.layers.3d").font(.onest(size: 20, .medium))
+                    .frame(width: 54, height: 54)
+                    .foregroundStyle(Color.mapInk)
+                    .background(Circle().fill(Color.mapSurface).mapShadow())
             }
             .accessibilityLabel("Straturi hartă")
-            Divider().frame(width: 30)
-            Button { is3D.toggle() } label: {
-                Text(is3D && energy.mode != .economy ? "2D" : "3D").font(.subheadline.weight(.bold)).frame(width: 46, height: 46)
-            }
-            .disabled(energy.mode == .economy)            // Economie: doar 2D, fără clădiri
-            .opacity(energy.mode == .economy ? 0.35 : 1)
-            .accessibilityLabel(energy.mode == .economy ? "3D oprit în modul Economie" : is3D ? "Hartă 2D" : "Hartă 3D")
-            Divider().frame(width: 30)
+
             Button { locateTick += 1 } label: {
-                Image(systemName: "location.fill").frame(width: 46, height: 46)
+                Image(systemName: "scope").font(.onest(size: 22, .medium))
+                    .frame(width: 54, height: 54)
             }
+            .buttonStyle(MapCircleStyle(size: 54, fill: .mapAccent, ink: .white))
             .accessibilityLabel("Locația mea")
         }
-        .font(.body.weight(.semibold))
-        .buttonStyle(.plain)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     private var bottomPanel: some View {
@@ -203,7 +218,6 @@ struct MapScreen: View {
                 VehicleCard(vehicle: v, following: $app.following) { app.clearVehicle() }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            HStack { StatusPill(count: liveCount, error: live.error, push: live.isPushLive, economy: energy.mode == .economy); Spacer() }
         }
     }
 
@@ -226,16 +240,39 @@ private struct StatusPill: View {
     let economy: Bool
     var body: some View {
         HStack(spacing: 8) {
-            if economy && error == nil {
-                // Economie: lista la 20 s, fără push – intenționat, deci frunză, nu punct galben
-                Image(systemName: "leaf.fill").font(.caption).foregroundStyle(.green).accessibilityLabel("Mod Economie")
+            if error != nil {
+                Circle().fill(Color.orange).frame(width: 11, height: 11)
             } else {
-                Circle().fill(error != nil ? Color.orange : push ? Color.green : Color.yellow).frame(width: 8, height: 8)
+                LiveDot()          // verde, pulsează – în orice mod de consum (design 9 dec)
             }
-            Text(error ?? (count == 1 ? "1 autobuz live" : "\(count) autobuze live")).font(.subheadline.weight(.semibold))
+            Text(error ?? (count == 1 ? "1 autobuz live" : "\(count) autobuze live")).font(.onest(size: 12))
+                .foregroundStyle(Color.mapInk)
         }
-        .padding(.horizontal, 14).padding(.vertical, 9)
-        .background(.regularMaterial, in: Capsule())
+        .padding(.leading, 8).padding(.trailing, 8).frame(height: 27)
+        .background(Capsule().fill(Color.mapSurface).mapShadow())   // umbra doar pe capsulă, nu pe text
+    }
+}
+
+/// Punctul „live”: #99C800, cu un inel care se extinde și dispare la 1,6 s. Animația o face Core Animation
+/// (fără redesenarea hărții), deci costul e neglijabil și în Economie. Reduce Motion → punct fix.
+private struct LiveDot: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var pulse = false
+    var body: some View {
+        ZStack {
+            if !reduceMotion {
+                Circle().fill(Color.liveDot)
+                    .scaleEffect(pulse ? 2.2 : 1)
+                    .opacity(pulse ? 0 : 0.5)
+            }
+            Circle().fill(Color.liveDot)
+        }
+        .frame(width: 11, height: 11)
+        .onAppear {
+            guard !reduceMotion else { return }
+            withAnimation(.easeOut(duration: 1.6).repeatForever(autoreverses: false)) { pulse = true }
+        }
+        .accessibilityHidden(true)
     }
 }
 
@@ -248,28 +285,28 @@ private struct VehicleCard: View {
         HStack(spacing: 12) {
             RouteBadge(label: vehicle.label, color: vehicle.route_color, text: vehicle.route_text_color, size: .large)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.headline).lineLimit(1)
+                Text(title).font(.onest(.headline)).lineLimit(1)
                 if let fs = app.followStop {
                     // ca la Uber: cât mai are până la stația ta (minutele: server; „acum” / „în stație”: GPS)
                     TimelineView(.periodic(from: .now, by: 10)) { ctx in
                         HStack(spacing: 6) {
-                            Text(arrivalText(fs, now: ctx.date)).font(.subheadline.weight(.semibold))
+                            Text(arrivalText(fs, now: ctx.date)).font(.onest(.subheadline, .semibold))
                                 .foregroundStyle(fs.source == "gps" ? Color.green : Color.primary).lineLimit(1)
                             if let s = fs.source { SourceTag(source: s) }
                         }
                     }
                 } else {
-                    Text(subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                    Text(subtitle).font(.onest(.subheadline)).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
             Spacer(minLength: 0)
             Button { following.toggle() } label: {
                 Image(systemName: following ? "location.north.circle.fill" : "location.north.circle")
-                    .font(.title2).frame(width: 40, height: 40)
+                    .font(.onest(.title2)).frame(width: 40, height: 40)
             }
             .buttonStyle(.plain).foregroundStyle(Color.brand)
             .accessibilityLabel(following ? "Nu mai urmări" : "Urmărește autobuzul")
-            Button(action: onClose) { Image(systemName: "xmark").font(.subheadline.weight(.bold)).frame(width: 32, height: 32) }
+            Button(action: onClose) { Image(systemName: "xmark").font(.onest(.subheadline, .bold)).frame(width: 32, height: 32) }
                 .buttonStyle(.plain).background(.thinMaterial, in: Circle()).accessibilityLabel("Închide")
         }
         .padding(14)
@@ -314,7 +351,7 @@ enum BusSprite {
 
     /// Insigna cu numărul liniei (culoarea liniei, contur alb), ca pe web și în listele aplicației.
     static func badge(_ label: String, color: UIColor, text: UIColor) -> UIImage {
-        let font = UIFont.systemFont(ofSize: 12, weight: .heavy)
+        let font = UIFont.onest(12, .heavy)
         let w = max(22, (label as NSString).size(withAttributes: [.font: font]).width + 10)
         let size = CGSize(width: w + 3, height: 19)
         return UIGraphicsImageRenderer(size: size).image { _ in
@@ -410,7 +447,7 @@ enum BusSprite {
     static func eta(_ big: String, _ small: String?, live: Bool, dark: Bool) -> UIImage {
         let bg = dark ? UIColor.white : UIColor(hex: "#111827")!
         let fg = dark ? UIColor(hex: "#111827")! : UIColor.white
-        let fBig = UIFont.systemFont(ofSize: 15, weight: .heavy), fSmall = UIFont.systemFont(ofSize: 11, weight: .semibold)
+        let fBig = UIFont.onest(15, .heavy), fSmall = UIFont.onest(11, .semibold)
         let sBig = (big as NSString).size(withAttributes: [.font: fBig])
         let sSmall = small.map { ($0 as NSString).size(withAttributes: [.font: fSmall]) } ?? .zero
         let dot: CGFloat = live ? 11 : 0
@@ -473,7 +510,7 @@ struct TransitMapView: UIViewRepresentable {
         map.delegate = context.coordinator
         map.logoView.isHidden = true
         map.attributionButtonPosition = .bottomLeft
-        map.compassViewPosition = .bottomRight
+        map.compassView.compassVisibility = .hidden   // fără busolă (David, 9 dec): „locația mea” readuce nordul
         map.showsUserLocation = false            // locația doar la cerere (buton) – economie de baterie
         map.preferredFramesPerSecond = energy == .fluid ? .maximum : .lowPower   // 30 fps (Fluid: cât poate ecranul)
         map.addGestureRecognizer(UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tap(_:))))
@@ -1057,6 +1094,7 @@ struct TransitMapView: UIViewRepresentable {
             camera = .myLocation
             map.showsUserLocation = true
             map.setUserTrackingMode(.follow, animated: true, completionHandler: nil)
+            if map.direction != 0 { map.resetNorth() }       // fără busolă: „locația mea” readuce și nordul sus
             scheduleGPSOff()
         }
 
@@ -1115,6 +1153,35 @@ struct TransitMapView: UIViewRepresentable {
             redrawUntil = CACurrentMediaTime() + 0.5
         }
     }
+}
+
+/// Butonul rotund al hărții (design 9 dec): cerc alb (negru în dark mode), umbră discretă; apăsat → puțin mai mic.
+struct MapCircleStyle: ButtonStyle {
+    var size: CGFloat
+    var fill: Color = .mapSurface
+    var ink: Color = .mapInk
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(ink)
+            .frame(width: size, height: size)
+            .background(Circle().fill(fill).mapShadow())      // umbra doar pe cerc, nu pe iconiță / text
+            .scaleEffect(configuration.isPressed ? 0.94 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}
+
+/// Culorile exacte din designul Figma al hărții (David, 9 dec, nodul „iPhone 16 - 6”).
+extension Color {
+    static let mapAccent = Color(red: 0, green: 125 / 255, blue: 201 / 255)            // #007DC9 – „locația mea”
+    static let liveDot = Color(red: 153 / 255, green: 200 / 255, blue: 0)              // #99C800 – punctul live
+    static let mapInk = Color(red: 17 / 255, green: 17 / 255, blue: 17 / 255)          // #111111 – text, iconițe
+    static let mapPlaceholder = Color(red: 76 / 255, green: 76 / 255, blue: 76 / 255)  // #4C4C4C – „Caută…”
+    static let mapSurface = Color.white                                                 // #FFFFFF – cercuri, căutare, pastilă
+}
+
+extension View {
+    /// Umbra din design: 0 0 4px rgba(0,0,0,0.25).
+    func mapShadow() -> some View { shadow(color: .black.opacity(0.25), radius: 2, x: 0, y: 0) }
 }
 
 extension UIColor {

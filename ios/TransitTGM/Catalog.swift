@@ -137,7 +137,7 @@ struct SearchSheet: View {
                             } label: {
                                 HStack(spacing: 12) {
                                     RouteBadge(label: r.short_name, color: r.display_color, text: r.display_text_color)
-                                    Text(r.terminals ?? "Linia \(r.short_name)").font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                                    Text(r.terminals ?? "Linia \(r.short_name)").font(.onest(.subheadline)).foregroundStyle(.secondary).lineLimit(2)
                                 }
                             }
                         }
@@ -151,11 +151,11 @@ struct SearchSheet: View {
                                 app.select(line: nil); app.selectedStop = p; app.clearVehicle(); app.tab = .map; dismiss()
                             } label: {
                                 HStack(spacing: 12) {
-                                    Image(systemName: "mappin.circle.fill").font(.title2).foregroundStyle(Color.brand)
+                                    Image(systemName: "mappin.circle.fill").font(.onest(.title2)).foregroundStyle(Color.brand)
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(p.name).font(.body.weight(.semibold))
+                                        Text(p.name).font(.onest(.body, .semibold))
                                         if let r = p.routes, !r.isEmpty {
-                                            Text("Linii: " + r.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                            Text("Linii: " + r.joined(separator: ", ")).font(.onest(.caption)).foregroundStyle(.secondary).lineLimit(1)
                                         }
                                     }
                                 }
@@ -196,9 +196,9 @@ struct RouteBadge: View {
     }
     private var metrics: (Font, CGFloat, CGFloat) {
         switch size {
-        case .small: return (.caption.weight(.heavy), 30, 22)
-        case .regular: return (.headline.weight(.heavy), 44, 34)
-        case .large: return (.title3.weight(.heavy), 56, 44)
+        case .small: return (.onest(.caption, .heavy), 30, 22)
+        case .regular: return (.onest(.headline, .heavy), 44, 34)
+        case .large: return (.onest(.title3, .heavy), 56, 44)
         }
     }
 }

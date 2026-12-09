@@ -21,7 +21,7 @@ struct SettingsSheet: View {
                         ForEach(EnergyMode.allCases) { m in
                             VStack(alignment: .leading, spacing: 2) {
                                 Label(m.title, systemImage: m.icon)
-                                Text(m.detail).font(.caption).foregroundStyle(.secondary)
+                                Text(m.detail).font(.onest(.caption)).foregroundStyle(.secondary)
                             }
                             .tag(m)
                         }
@@ -48,6 +48,7 @@ struct SettingsSheet: View {
                 Section {
                     LabeledContent("Date autobuze", value: "Transport Local SA (harta publică)")
                     LabeledContent("Hartă", value: "© OpenStreetMap, OpenMapTiles, OpenFreeMap")
+                    LabeledContent("Font", value: "Onest (SIL Open Font License)")
                     LabeledContent("Versiune", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "–")
                 } header: {
                     Text("Despre")
