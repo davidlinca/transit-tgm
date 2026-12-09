@@ -6,7 +6,8 @@ import CoreLocation
 /// - redăm momentul „acum − întârziere” (q80 interval + q80 latență + 1 s, între 8 și 22 s, pe vehicul), deci
 ///   între două poziții reale autobuzul merge pe stradă, nu taie colțuri și nu trece prin clădiri;
 /// - dacă următoarea poziție întârzie, continuă cu viteza lui și frânează lin (max 150 m);
-/// - nu merge niciodată înapoi; salt mare (> 300 m) sau alt traseu → mutare directă;
+/// - nu merge niciodată înapoi; recuperează cu cel mult 18 m/s (după o înghețare a sursei); salt mare (> 600 m înainte,
+///   > 300 m înapoi) sau alt traseu → mutare directă;
 /// - fără traseu (ocol, garaj): linie dreaptă între poziții.
 /// Calcul în două viteze: `tick` o dată pe secundă (keyframe: unde e acum și unde va fi peste 1 s),
 /// `pose` la fiecare cadru (doar interpolare + citirea punctului de pe traseu – foarte ieftin).
@@ -36,7 +37,9 @@ final class MotionEngine {
         let t0: TimeInterval
         let a0: Double, a1: Double                       // pe traseu (m)
         let c0: CLLocationCoordinate2D, c1: CLLocationCoordinate2D   // fără traseu
-        func u(_ now: TimeInterval) -> Double { min(1, max(0, now - t0)) }
+        /// Durează 1,05 s, nu 1 s: timerul de 1 Hz mai întârzie câteva zeci de ms, iar autobuzele stăteau pe loc în
+        /// golul ăsta (o mică sacadare la fiecare secundă). Diferența de viteză (5%) se recuperează la fiecare tick.
+        func u(_ now: TimeInterval) -> Double { min(1, max(0, (now - t0) / 1.05)) }
     }
 
     let shapes: ShapeStore
@@ -127,7 +130,18 @@ final class MotionEngine {
                 var a0 = target, a1 = target
                 if !snap, let p = prev, p.shapeID == sid {
                     a0 = p.a0 + (p.a1 - p.a0) * p.u(now)
-                    if abs(target - a0) <= 300 { a1 = max(target, a0) } else { a0 = target }   // niciodată înapoi
+                    let gap = target - a0
+                    if gap >= -300 && gap <= 600 {
+                        a1 = max(target, a0)                                    // niciodată înapoi
+                        // Recuperare cu viteză de autobuz (9 dec seara, David: „nu încarcă, apoi boom se mișcă toate”).
+                        // Sursa de poziții îngheață de ~2 ori pe oră (măsurat: 17 înghețări ≥ 30 s în 24 h, 1–1,5 min,
+                        // pe la :20 și :50); la revenire toate autobuzele „știau” dintr-odată unde sunt și săreau până
+                        // la 300 m într-o secundă, toate deodată. Acum: cel mult 18 m/s (sau 1,6 × viteza lui).
+                        // Reluat pe pozițiile reale din cele două înghețări de azi (14:51, 15:21): autobuze care sar
+                        // în aceeași secundă 43 → 0–1, viteza maximă afișată 298 → 18–20 m/s, salturi peste 300 m
+                        // 31/16 → 14/2; în mers normal: identic în 99% din cadre.
+                        a1 = min(a1, a0 + max(18, 1.6 * max(0, tr.kV)))
+                    } else { a0 = target }
                 }
                 a1 = min(a1, shape.length)
                 frames[id] = Keyframe(shapeID: sid, t0: now, a0: a0, a1: a1, c0: shape.point(at: a0).0, c1: shape.point(at: a1).0)

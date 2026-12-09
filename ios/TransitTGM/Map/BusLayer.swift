@@ -33,6 +33,8 @@ final class BusLayer {
     private var lastCount = -1
     /// Setul de cadre din stil: false = harta plată, true = înclinată (modul 3D).
     private var shownTilted: Bool?
+    /// Setul vechi iese din stil după 1 s (nu în același cadru: MapLibre încă îl mai desenează o clipă → pâlpâire).
+    private var retiring: (tilted: Bool, since: CFTimeInterval)?
     private var lastUpd = ""
     /// Pentru diagnostic și pentru ritmul de desenare (FrameRate).
     private(set) var drawn = 0
@@ -62,6 +64,11 @@ final class BusLayer {
         }
         return last.value
     }
+    /// Cât ocolim, după zoom (9 dec seara, David: „la distanță se clusterizează foarte tare”): de departe autobuzele stau
+    /// EXACT unde sunt (se pot suprapune, ca mașinile din Uber); ocolirea crește treptat între zoom 14,5 și 15,5.
+    /// De departe macheta acoperă 100–300 m de stradă, deci ca să nu se atingă le mutam până la ~150 m de locul real
+    /// – grămezi și „trenuri” de autobuze care nu existau. Și calculul (toate perechile din oraș) dispare de departe.
+    static func declutterStrength(atZoom z: Double) -> Double { max(0, min(1, z - 14.5)) }
     /// Harta înclinată folosește setul văzut din unghiul ei (cu histerezis, ca să nu se schimbe la fiecare grad).
     static func wantsTilted(pitch: Double, threeD: Bool, shown: Bool) -> Bool { threeD && pitch >= (shown ? 42 : 48) }
 
@@ -130,7 +137,7 @@ final class BusLayer {
     }
 
     /// După o schimbare de stil: totul se redesenează (imaginile s-au dus odată cu stilul).
-    func reset() { lastCount = -1; shownTilted = nil; lastUpd = "" }
+    func reset() { lastCount = -1; shownTilted = nil; retiring = nil; lastUpd = "" }
 
     func prune() {
         let live = env.live.vehicles
@@ -159,6 +166,17 @@ final class BusLayer {
         let tilted = use3DModel && useTilted && Self.wantsTilted(pitch: pitch, threeD: env.threeD, shown: shownTilted ?? false)
         let oldSet = shownTilted
         if oldSet != tilted { shownTilted = tilted; changed = true }
+        // setul celălalt iese din stil după 1 s (≈ 4–5 MB dacă apăruseră toate direcțiile)
+        if let r = retiring, t - r.since > 1 {
+            retiring = nil
+            if r.tilted != tilted {
+                for i in 0..<BusSprite.headings {
+                    for name in [BusSprite.bus3DBaseName(i, tilted: r.tilted), BusSprite.bus3DMaskName(i, tilted: r.tilted)] where env.images.contains(name) {
+                        style.removeImage(forName: name); env.images.remove(name)
+                    }
+                }
+            }
+        }
         let shapes = tilted ? BusShapes.tilted : BusShapes.flat
         let s = Self.scale(atZoom: zoomLevel)
         let badgeOn = zoomLevel >= Self.badgeMinZoom, bs = Self.badgeScale(atZoom: zoomLevel)
@@ -185,15 +203,16 @@ final class BusLayer {
             if fresh { trueBearing[id] = nil; drawBearing[id] = nil; frameIndex[id] = nil; shownOffset[id] = nil; shownPush[id] = nil }
             lastSeen[id] = t
             let moving = live.motion.isMoving(id, now: now)
+            // viteza din secunda asta, chiar dacă secunda tocmai s-a terminat: înainte o citeam doar „în mers”, iar în
+            // cele câteva ms dintre două tick-uri toate păreau oprite → ritmul cădea la 1 cadru/s pentru o secundă
+            // (autobuzele „înghețau” și apoi săreau, toate odată)
+            maxSpeed = max(maxSpeed, live.motion.speed(id))
             var br = trueBearing[id] ?? p.bearing ?? 0
             if let target = BusHeading.target(current: trueBearing[id], wanted: p.bearing, moving: moving) {
                 br = BusHeading.approach(br, to: target, dt: dt, tau: 0.25, maxRate: 240)
             }
             trueBearing[id] = br
-            if moving {
-                changed = true
-                maxSpeed = max(maxSpeed, live.motion.speed(id))
-            }
+            if moving { changed = true }
             items.append(Item(id: id, v: v, c: c, bearing: br, raw: p.bearing, moving: moving, fresh: fresh))
         }
 
@@ -204,7 +223,8 @@ final class BusLayer {
         //    67 de cadre suprapuse la o coadă în stație → 0); un salt al țintei devine o alunecare (τ 0,3 s). Revenirea
         //    înainte: cel mult 1,5 lungimi pe secundă și abia după ce s-a dat lateral (la depășire: întâi iese din rând,
         //    apoi trece – 73 → 1 cadre suprapuse). Un autobuz nou în ecran apare direct la locul lui.
-        let targets = declutter.solve(items.map { it -> Declutter.Bus in
+        let strength = Self.declutterStrength(atZoom: zoomLevel)
+        let targets = strength == 0 ? [:] : declutter.solve(items.map { it -> Declutter.Bus in
             var b = Declutter.Bus(id: it.id, x: (it.c.longitude - center.longitude) * mLon, y: (it.c.latitude - center.latitude) * mLat,
                                   heading: it.bearing, selected: it.id == sel)
             if use3DModel {
@@ -218,7 +238,8 @@ final class BusLayer {
         var nudging = false, dodgingNow = 0
         let k = 1 - exp(-dt / 0.3), track = 15 * dt
         for it in items {
-            let target = targets[it.id] ?? Declutter.Out()
+            var target = targets[it.id] ?? Declutter.Out()
+            target.push *= strength; target.lateral *= strength
             if it.fresh {
                 shownOffset[it.id] = target.lateral == 0 ? nil : target.lateral
                 shownPush[it.id] = target.push == 0 ? nil : target.push
@@ -342,14 +363,7 @@ final class BusLayer {
         lastCount = items.count
         source.shape = MLNShapeCollectionFeature(shapes: features)
         drawn = features.count
-        // s-a schimbat setul de cadre: imaginile celuilalt set ies din stil (≈ 4–5 MB dacă apăruseră toate direcțiile)
-        if let old = oldSet, old != tilted {
-            for i in 0..<BusSprite.headings {
-                for name in [BusSprite.bus3DBaseName(i, tilted: old), BusSprite.bus3DMaskName(i, tilted: old)] where env.images.contains(name) {
-                    style.removeImage(forName: name); env.images.remove(name)
-                }
-            }
-        }
+        if let old = oldSet, old != tilted { retiring = (old, t) }
         return true
     }
 

@@ -377,6 +377,20 @@ final class MapLogicTests: XCTestCase {
         XCTAssertEqual(BusLayer.scale(atZoom: 20), 1.35, accuracy: 1e-9)
     }
 
+    /// De departe autobuzele stau exact unde sunt (David: „la distanță se clusterizează foarte tare”).
+    func testDeclutterOnlyCloseUp() {
+        XCTAssertEqual(BusLayer.declutterStrength(atZoom: 12), 0)
+        XCTAssertEqual(BusLayer.declutterStrength(atZoom: 14.5), 0)
+        XCTAssertEqual(BusLayer.declutterStrength(atZoom: 15), 0.5, accuracy: 1e-9)
+        XCTAssertEqual(BusLayer.declutterStrength(atZoom: 15.5), 1)
+        XCTAssertEqual(BusLayer.declutterStrength(atZoom: 18), 1)
+    }
+
+    func testStaleFeedText() {
+        XCTAssertEqual(StatusPill.staleText(70.4), "Poziții întârziate · 70 s")
+        XCTAssertEqual(StatusPill.staleText(150), "Poziții întârziate · 2 min")
+    }
+
     func testBadgeScaleAndTiltedSetChoice() {
         XCTAssertEqual(BusLayer.badgeScale(atZoom: 12), 0.75, accuracy: 1e-9)
         XCTAssertEqual(BusLayer.badgeScale(atZoom: 16), 0.9, accuracy: 1e-9)
@@ -404,6 +418,34 @@ final class MapLogicTests: XCTestCase {
         XCTAssertTrue(TransitMapView.Coordinator.isPOI("label_poi"))
         XCTAssertFalse(TransitMapView.Coordinator.isPOI("water_name_point_label"))   // numele Mureșului rămâne
         XCTAssertFalse(TransitMapView.Coordinator.isPOI("place_point"))
+    }
+}
+
+// MARK: - Cardul stației (design 9 dec seara)
+final class StopCardTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+    private func arrival(_ source: String, vehicle: String? = "MS101") -> StopArrival {
+        StopArrival(route_id: "32", route_short_name: "32", route_color: "#65A30D", route_text_color: "#FFFFFF",
+                    headsign: "Shopping City", trip_id: "t1", vehicle_id: vehicle, arrival_at: now.addingTimeInterval(120),
+                    source: source, distance_m: 900)
+    }
+    private func vehicle(delay: Int?) -> Vehicle {
+        Vehicle(vehicle_id: "MS101", route_id: "32", route_short_name: "32", route_color: nil, route_text_color: nil,
+                shape_id: nil, direction_id: 0, headsign: nil, lat: 46.54, lon: 24.56, speed: nil, bearing: nil,
+                gps_ts: now.addingTimeInterval(-40), delay_s: delay, at_terminus: nil, departs_at: nil, departs_headsign: nil)
+    }
+
+    /// A doua linie a sosirii, ca în design: întârzierea + cât de nouă e poziția; sursa mereu vizibilă.
+    func testArrivalDetail() {
+        XCTAssertEqual(StopCard.detail(arrival("gps"), vehicle: vehicle(delay: 540), lastGPS: now.addingTimeInterval(-6), now: now),
+                       "+9 min întârziere · actualizat acum 6 s")
+        XCTAssertEqual(StopCard.detail(arrival("gps"), vehicle: vehicle(delay: 20), lastGPS: nil, now: now),
+                       "la timp · actualizat acum 40 s")
+        XCTAssertEqual(StopCard.detail(arrival("gps"), vehicle: vehicle(delay: -130), lastGPS: now.addingTimeInterval(-15), now: now),
+                       "2 min mai devreme · actualizat acum 15 s")
+        XCTAssertEqual(StopCard.detail(arrival("gps"), vehicle: nil, lastGPS: nil, now: now), "live")
+        XCTAssertEqual(StopCard.detail(arrival("orar", vehicle: nil), vehicle: nil, lastGPS: nil, now: now), "după orar · fără GPS")
+        XCTAssertEqual(StopCard.detail(arrival("estimat"), vehicle: nil, lastGPS: nil, now: now), "estimat · autobuzul e pe sensul opus")
     }
 }
 

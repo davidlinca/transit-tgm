@@ -60,6 +60,10 @@ extension Font {
     static func onest(size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
         .custom(Onest.name(weight), fixedSize: size)
     }
+    /// Onest la mărimea exactă din design, dar care crește cu Dynamic Type (ca stilul `style`).
+    static func onest(size: CGFloat, _ weight: Font.Weight, relativeTo style: Font.TextStyle) -> Font {
+        .custom(Onest.name(weight), size: size, relativeTo: style)
+    }
 }
 
 extension UIFont {

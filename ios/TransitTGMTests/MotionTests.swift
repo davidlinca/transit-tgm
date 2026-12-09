@@ -106,6 +106,40 @@ final class MotionTests: XCTestCase {
         XCTAssertNil(e.pose("B1", now: now + 2))
     }
 
+    /// Sursa de poziții îngheață ~1,5 min (de ~2 ori pe oră), apoi poziția reală e mult mai înainte: autobuzul
+    /// recuperează cu viteză de autobuz (≤ 18 m/s sau 1,6 × viteza lui), nu sare sute de metri într-o secundă.
+    func testCatchUpAfterFeedStallIsCapped() throws {
+        let e = engine(), now = 1_800_000_000.0
+        feed(e, now: now)                                        // 0…300 m, 5 m/s, ultima acum 5 s
+        e.tick(now: Date(timeIntervalSince1970: now))
+        for s in 1...85 { e.tick(now: Date(timeIntervalSince1970: now + Double(s))) }   // nu vine nimic
+        let c = coord(along: 900)                                // revine: autobuzul era deja la 900 m
+        e.update(id: "B1", lat: c.lat, lon: c.lon, shapeID: "S", gpsTime: Date(timeIntervalSince1970: now + 83),
+                 receivedAt: Date(timeIntervalSince1970: now + 85.5))
+        var last = try XCTUnwrap(e.along("B1", now: now + 86)).along
+        for s in 86...130 {
+            let t = now + Double(s)
+            e.tick(now: Date(timeIntervalSince1970: t))
+            let a = try XCTUnwrap(e.along("B1", now: t + 1.05)).along
+            XCTAssertLessThanOrEqual(a - last, 1.6 * 20 + 0.5, "salt la t+\(s)s")   // niciodată sute de metri deodată
+            XCTAssertGreaterThanOrEqual(a, last - 1e-6)                                  // și niciodată înapoi
+            last = a
+        }
+        XCTAssertGreaterThan(last, 850)                          // dar ajunge din urmă
+    }
+
+    /// Ritmul de desenare citește viteza din secunda asta – și în cele câteva ms dintre două tick-uri (altfel
+    /// toate autobuzele păreau oprite și harta trecea pe 1 cadru/s).
+    func testSpeedSurvivesEndOfKeyframe() {
+        let e = engine(), now = 1_800_000_000.0
+        feed(e, now: now)
+        for s in 0...12 { e.tick(now: Date(timeIntervalSince1970: now + Double(s))) }   // după pornire, în mers (5 m/s)
+        XCTAssertTrue(e.isMoving("B1", now: now + 12.5))
+        XCTAssertGreaterThan(e.speed("B1"), 1)
+        XCTAssertFalse(e.isMoving("B1", now: now + 14))          // secunda s-a terminat (tick-ul întârzie)…
+        XCTAssertGreaterThan(e.speed("B1"), 1)                   // …dar viteza rămâne până la următorul tick
+    }
+
     func testIsMovingOnlyWhileTravelling() {
         let e = engine(), now = 1_800_000_000.0
         feed(e, now: now)

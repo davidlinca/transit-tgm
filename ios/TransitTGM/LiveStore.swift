@@ -86,7 +86,8 @@ final class LiveStore {
         }
     }
 
-    func stop() { task?.cancel(); task = nil; realtime.stop() }
+    /// Oprit (alt tab, fundal): uităm vechimea pozițiilor, ca la revenire pastila să nu arate „întârziate” până vine lista.
+    func stop() { task?.cancel(); task = nil; realtime.stop(); lastGPS.removeAll() }
 
     private func ingest(_ p: RealtimeClient.Position) {
         lastPushAt = Date()
@@ -94,6 +95,10 @@ final class LiveStore {
         lastGPS[p.id] = p.gpsTime
         motion.update(id: p.id, lat: p.lat, lon: p.lon, shapeID: v.shape_id, gpsTime: p.gpsTime, receivedAt: Date())
     }
+
+    /// Cât de veche e cea mai nouă poziție primită, din tot orașul (s). Normal ≤ ~20 s; peste 45 s sursa a înghețat
+    /// (măsurat 9 dec: 17 înghețări ≥ 30 s în 24 h, de 1–1,5 min, pe la :20 și :50) – pastila o spune pe față.
+    func feedAge(now: Date = Date()) -> TimeInterval? { lastGPS.values.max().map { now.timeIntervalSince($0) } }
 
     func gpsAge(_ id: String) -> TimeInterval {
         guard let t = lastGPS[id] ?? vehicles[id]?.gps_ts else { return .infinity }

@@ -71,7 +71,11 @@ struct MapScreen: View {
             VStack(spacing: 10) {
                 topBar
                 HStack(spacing: 8) {
-                    StatusPill(count: liveCount, error: live.error, push: live.isPushLive, economy: energy.mode == .economy)
+                    // la 5 s verificăm dacă sursa a înghețat (pozițiile nu mai vin de > 45 s) – sursa datelor e mereu vizibilă
+                    TimelineView(.periodic(from: .now, by: 5)) { ctx in
+                        StatusPill(count: liveCount, error: live.error, stale: live.feedAge(now: ctx.date).flatMap { $0 > 45 ? $0 : nil },
+                                   push: live.isPushLive, economy: energy.mode == .economy)
+                    }
                     // accesibilitate (10 dec): stațiile din zona hărții ca listă – merge cu VoiceOver și când pinii sunt înghesuiți
                     Button { showStopList = true } label: {
                         HStack(spacing: 5) {
@@ -102,15 +106,26 @@ struct MapScreen: View {
             .padding(.bottom, 8)
             .animation(.spring(duration: 0.35), value: app.selectedVehicleID)
 
-            if let kind = panelKind {
+            // Stația (design 9 dec seara): o carte care urcă de deasupra barei de taburi – nu foaia glisantă.
+            // Tăiată la marginea de jos a zonei hărții, deci apare de după bară, nu peste ea.
+            ZStack(alignment: .bottom) {
+                if app.selectedVehicleID == nil, let p = app.selectedStop {
+                    StopCard(platform: p, onClose: { app.selectedStop = nil }, visibleHeight: $panelVisible)
+                        .id(p.platform_id)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, StopCard.gapAboveTabBar)
+                        .transition(.move(edge: .bottom))
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+            .clipped()
+
+            if let kind = panelKind, !kind.hasPrefix("stop:") {
                 BottomPanel(detent: $detent, visibleHeight: $panelVisible,
-                            smallHeight: kind.hasPrefix("stop:") ? 240 : kind.hasPrefix("bus:") ? 150 : 190) {
+                            smallHeight: kind.hasPrefix("bus:") ? 150 : 190) {
                     if let v = app.selectedVehicleID {
                         VehiclePanelContent(vehicleID: v, compact: detent == .small)
                             .id(v)
-                    } else if let p = app.selectedStop {
-                        StopPanelContent(platform: p, compact: detent == .small) { app.selectedStop = nil }
-                            .id(p.platform_id)
                     } else if let r = app.lineFilter {
                         LineView(route: r, direction: $app.lineDirection, embedded: true,
                                  onStop: { p in if let p { app.selectedStop = p } },
@@ -241,23 +256,31 @@ struct MapScreen: View {
 }
 
 
-private struct StatusPill: View {
+struct StatusPill: View {
     let count: Int
     let error: String?
+    /// Sursa nu a mai trimis poziții de atâtea secunde (nil = merge normal).
+    let stale: TimeInterval?
     let push: Bool
     let economy: Bool
     var body: some View {
         HStack(spacing: 8) {
-            if error != nil {
+            if error != nil || stale != nil {
                 Circle().fill(Color.orange).frame(width: 11, height: 11)
             } else {
                 LiveDot()          // verde, pulsează – în orice mod de consum (design 9 dec)
             }
-            Text(error ?? (count == 1 ? "1 autobuz live" : "\(count) autobuze live")).font(.onest(size: 12))
+            Text(error ?? stale.map { Self.staleText($0) } ?? (count == 1 ? "1 autobuz live" : "\(count) autobuze live")).font(.onest(size: 12))
                 .foregroundStyle(Color.mapInk)
         }
         .padding(.leading, 8).padding(.trailing, 8).frame(height: 27)
         .background(Capsule().fill(Color.mapSurface).mapShadow())   // umbra doar pe capsulă, nu pe text
+    }
+
+    /// „Poziții întârziate · 70 s” / „· 2 min”.
+    static func staleText(_ age: TimeInterval) -> String {
+        let s = Int(age.rounded())
+        return "Poziții întârziate · " + (s < 120 ? "\(s) s" : "\(s / 60) min")
     }
 }
 
