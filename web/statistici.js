@@ -1,4 +1,4 @@
-// Transit TGM – funcții comune paginilor de statistică (Punctualitate, Raport).
+// Transit TGM – funcții comune paginilor de statistică (Punctualitate, Raport, Km și viteză).
 // Fără dependențe: citește din Supabase prin REST cu cheia publică (doar funcții de citire).
 'use strict';
 
@@ -66,6 +66,93 @@ const TGM = (() => {
     const arrow = flat ? '' : d > 0 ? '↑ ' : '↓ ';
     const amount = kind === 'pct' ? plural(Math.round(a * 10) / 10, 'punct', 'puncte') : a < 60 ? `${Math.round(a)} s` : `${dec(a / 60, 1, 1)} min`;
     return { d, tone, html: `<span class="chg ${tone}">${flat ? 'la fel' : arrow + amount}</span>` };
+  }
+
+  // diferența pentru mărimi cu unitate (km, km/h, ore); better: 'up' | 'down' | 'none' (fără ton)
+  function changeBy(cur, base, { better = 'up', unit = '', digits = 0, flatAbs = 0, flatRel = 0.01 } = {}) {
+    if (cur == null || base == null) return null;
+    const d = +cur - +base, a = Math.abs(d);
+    const flat = a <= flatAbs || (+base !== 0 && a / Math.abs(+base) < flatRel);
+    const tone = flat || better === 'none' ? 'flat' : (d > 0) === (better === 'up') ? 'good' : 'bad';
+    const arrow = flat ? '' : d > 0 ? '↑ ' : '↓ ';
+    const amount = (digits ? dec(a, digits, digits) : int(a)) + (unit ? ' ' + unit : '');
+    return { d, tone, html: `<span class="chg ${tone}">${flat ? 'la fel' : arrow + amount}</span>` };
+  }
+
+  // pas „rotund” pentru axe: 1, 2, 2,5, 5 × 10^k
+  function niceStep(raw) {
+    const p = 10 ** Math.floor(Math.log10(raw || 1)), m = raw / p;
+    return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * p;
+  }
+
+  // ——— grafic cu linii pe ore: o singură axă, legendă + valoarea la capătul fiecărei linii,
+  //     linia verticală găsește ora; fiecare oră se poate parcurge cu tastatura ———
+  // rows: [{ hour, <key>: valoare }]; series: [{ key, name, color, dash, end }]; opts: { fmt, unit, yTitle, desc, zero, height }
+  function lineChart(box, rows, series, opts = {}) {
+    const fmt = opts.fmt || ((v) => dec(v, 1, 1));
+    const unit = opts.unit ? ' ' + opts.unit : '';
+    rows = (rows || []).filter((r) => series.some((s) => r[s.key] != null)).sort((a, b) => a.hour - b.hour);
+    if (rows.length < 2) { box.innerHTML = '<div class="empty">Nu sunt încă destule date pe ore.</div>'; return; }
+    const W = Math.max(300, Math.round(box.clientWidth || 960)), narrow = W < 600;
+    const Ht = opts.height || (narrow ? 220 : 260), L = 40, R = narrow ? 10 : 120, T = 22, B = 28, P = Ht - T - B;
+    const x0 = rows[0].hour, x1 = rows[rows.length - 1].hour;
+    const vals = rows.flatMap((r) => series.map((s) => r[s.key])).filter((v) => v != null).map(Number);
+    let lo = opts.zero ? 0 : Math.min(...vals), hi = Math.max(...vals);
+    const step = niceStep((hi - lo || 1) / 4);
+    lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step; if (hi === lo) hi = lo + step;
+    const x = (h) => L + (W - L - R) * (h - x0) / (x1 - x0);
+    const y = (v) => T + P * (hi - v) / (hi - lo);
+    const colW = (W - L - R) / (x1 - x0), every = colW < 26 ? 2 : 1;
+    let s = `<svg viewBox="0 0 ${W} ${Ht}" width="${W}" height="${Ht}" role="group" aria-label="${esc(opts.desc || '')}">`;
+    for (let v = lo; v <= hi + 1e-9; v += step) {
+      s += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/>`;
+      s += `<text class="ax" x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${fmt(v)}</text>`;
+    }
+    if (opts.yTitle) s += `<text class="ax-title" x="${L}" y="${T - 10}">${esc(opts.yTitle)}</text>`;
+    rows.forEach((r, i) => { if (i % every === 0) s += `<text class="ax" x="${x(r.hour)}" y="${T + P + 18}" text-anchor="middle">${String(r.hour).padStart(2, '0')}</text>`; });
+    s += `<line class="xh" x1="0" x2="0" y1="${T}" y2="${T + P}" opacity="0"/>`;
+    // liniile, cu goluri unde lipsesc date
+    series.forEach((sr) => {
+      let d = '', pen = false;
+      rows.forEach((r) => { const v = r[sr.key]; if (v == null) { pen = false; return; } d += `${pen ? 'L' : 'M'}${x(r.hour).toFixed(1)},${y(v).toFixed(1)}`; pen = true; });
+      s += `<path class="ln" d="${d}" stroke="${sr.color}"${sr.dash ? ' stroke-dasharray="5 4"' : ''}${sr.width ? ` stroke-width="${sr.width}"` : ''}/>`;
+    });
+    // valoarea la capăt (doar pe ecrane late; dacă două capete se suprapun, rămâne legenda)
+    if (!narrow) {
+      const ends = series.map((sr) => { const r = [...rows].reverse().find((q) => q[sr.key] != null); return r && { sr, r, yy: y(r[sr.key]) }; }).filter(Boolean);
+      ends.sort((a, b) => a.yy - b.yy);
+      let lastY = -99;
+      ends.forEach((e) => {
+        if (e.yy - lastY < 14) return; lastY = e.yy;
+        s += `<text class="end" x="${x(e.r.hour) + 8}" y="${e.yy + 4}">${fmt(e.r[e.sr.key])}${esc(unit)} <tspan class="endn">${esc(e.sr.end || e.sr.name)}</tspan></text>`;
+      });
+    }
+    s += `<g class="pts"></g><g role="list">`;
+    rows.forEach((r, i) => {
+      const xa = i === 0 ? L : (x(rows[i - 1].hour) + x(r.hour)) / 2, xb = i === rows.length - 1 ? W - R : (x(r.hour) + x(rows[i + 1].hour)) / 2;
+      const label = `${hh(r.hour)}: ` + series.map((sr) => `${sr.name} ${r[sr.key] == null ? 'fără date' : fmt(r[sr.key]) + unit}`).join(', ');
+      s += `<g class="h" role="listitem" tabindex="0" data-i="${i}" aria-label="${esc(label)}"><rect class="hit" x="${xa}" y="${T - 6}" width="${Math.max(1, xb - xa)}" height="${P + 12}" rx="4"/></g>`;
+    });
+    s += `</g></svg><div class="tip" aria-hidden="true"></div>`;
+    box.innerHTML = s;
+    const svg = box.querySelector('svg'), tip = box.querySelector('.tip'), xh = svg.querySelector('.xh'), pts = svg.querySelector('.pts');
+    const show = (g) => {
+      const r = rows[+g.dataset.i], xx = x(r.hour);
+      xh.setAttribute('x1', xx); xh.setAttribute('x2', xx); xh.setAttribute('opacity', 1);
+      pts.innerHTML = series.filter((sr) => r[sr.key] != null).map((sr) => `<circle class="pt" cx="${xx}" cy="${y(r[sr.key])}" r="4" fill="${sr.color}"/>`).join('');
+      tip.innerHTML = `<div class="t">${hh(r.hour)}–${String(r.hour).padStart(2, '0')}:59</div>` + series.map((sr) =>
+        `<div class="r"><i class="k${sr.dash ? ' dash' : ''}" style="border-color:${sr.color}"></i><b>${r[sr.key] == null ? '–' : fmt(r[sr.key]) + esc(unit)}</b> ${esc(sr.name)}</div>`).join('') +
+        (opts.extra ? opts.extra(r) : '');
+      const bb = box.getBoundingClientRect(), sb = svg.getBoundingClientRect(), k = sb.width / W;
+      const left = xx * k + (sb.left - bb.left);
+      tip.style.left = Math.min(Math.max(0, left + 12), bb.width - 240) + 'px';
+      tip.style.top = '0px'; tip.style.opacity = 1;
+    };
+    const hide = () => { tip.style.opacity = 0; xh.setAttribute('opacity', 0); pts.innerHTML = ''; };
+    svg.querySelectorAll('.h').forEach((g) => {
+      g.addEventListener('pointerenter', () => show(g)); g.addEventListener('focus', () => show(g));
+      g.addEventListener('pointerleave', hide); g.addEventListener('blur', hide);
+    });
   }
 
   // ——— graficul pe ore: întârziate în sus, plecate înainte de orar în jos; restul până la 100% = la timp ———
@@ -172,6 +259,6 @@ const TGM = (() => {
     addEventListener('afterprint', () => { opened.forEach((d) => d.open = false); opened = []; });
   }
 
-  return { rpc, get, esc, dec, pct, pct0, int, plural, delay, hh, dayLabel, monthLabel, todayRO, nowRO, inkOn, lineBadge, change,
-           hourChart, redrawOnResize, hoursTable, sortableTable, printOpensDetails, MONTHS };
+  return { rpc, get, esc, dec, pct, pct0, int, plural, delay, hh, dayLabel, monthLabel, todayRO, nowRO, inkOn, lineBadge, change, changeBy,
+           lineChart, hourChart, redrawOnResize, hoursTable, sortableTable, printOpensDetails, MONTHS };
 })();

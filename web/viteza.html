@@ -1,0 +1,528 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Kilometri și viteză – Transit TGM</title>
+<meta name="description" content="Kilometri parcurși, viteza comercială față de orar, porțiunile unde autobuzele merg încet și câte autobuze cere de fapt orarul, din GPS." />
+<meta name="robots" content="noindex, nofollow" />
+<meta name="theme-color" content="#fafafa" media="(prefers-color-scheme: light)" />
+<meta name="theme-color" content="#141415" media="(prefers-color-scheme: dark)" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600&display=swap" />
+<link rel="stylesheet" href="/statistici.css" />
+<style>
+  .rank.bus li { grid-template-columns:64px minmax(0, 1fr) auto; }
+  .slowlist .main, .slowlist .sub { display:block; }
+  .page-head .controls-inline { align-self:flex-end; }
+  #slowTitle { margin-bottom:4px; }
+  .map-note { color:var(--ink-3); font-size:13px; line-height:20px; margin:8px 0 0; }
+  .method dl { margin:0; display:grid; grid-template-columns:minmax(160px, 220px) minmax(0, 1fr); gap:12px 24px; font-size:14px; line-height:22px; }
+  .method dt { color:var(--ink); font-weight:500; }
+  .method dd { margin:0; color:var(--ink-2); }
+  @media (max-width: 600px) {
+    .page-head .controls-inline { width:100%; }
+    .method dl { grid-template-columns:1fr; gap:4px; }
+    .method dd { margin-bottom:12px; }
+  }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Sari la conținut</a>
+<div class="wrap">
+  <header class="app-head">
+    <a class="brand" href="/">Transit TGM</a>
+    <nav aria-label="Pagini">
+      <a href="/">Harta</a>
+      <a href="/punctualitate">Punctualitate</a>
+      <a href="/raport">Raport</a>
+      <a href="/viteza" aria-current="page">Km și viteză</a>
+    </nav>
+  </header>
+
+  <main id="main" aria-busy="true">
+    <div class="page-head">
+      <div>
+        <h1>Kilometri și viteză</h1>
+        <div class="meta" id="meta" aria-live="polite">Se încarcă</div>
+      </div>
+      <div class="controls-inline">
+        <label>Zile
+          <select id="dayType">
+            <option value="">Toate</option>
+            <option value="lucru">Lucrătoare</option>
+            <option value="weekend">Weekend și sărbători</option>
+          </select>
+        </label>
+        <div class="seg" role="group" aria-label="Perioada">
+          <button type="button" data-p="ieri" aria-pressed="false">Ieri</button>
+          <button type="button" data-p="7zile" aria-pressed="true">Ultimele 7 zile</button>
+          <button type="button" data-p="30zile" aria-pressed="false">Ultimele 30 de zile</button>
+        </div>
+      </div>
+    </div>
+    <div id="error"></div>
+
+    <section class="block" aria-labelledby="h-brief" style="margin-top:24px">
+      <h2 id="h-brief" class="sr">Pe scurt</h2>
+      <div class="card"><ul class="findings" id="findings"></ul></div>
+    </section>
+
+    <section class="block" aria-labelledby="h-stats" style="margin-top:12px">
+      <h2 id="h-stats" class="sr">Cifrele principale</h2>
+      <div class="stats" id="stats"></div>
+    </section>
+
+    <section class="block" aria-labelledby="h-hours">
+      <div class="sec-head"><h2 id="h-hours">Pe ore</h2><span class="note" id="hoursNote">după ora de plecare din capăt · media zilelor din perioadă</span></div>
+      <div class="card">
+        <h3>Viteza comercială, față de orar</h3>
+        <figure class="chart" id="speedChart"></figure>
+        <div class="key" id="speedKey"></div>
+        <h3 style="margin-top:40px">Autobuze în mers în același timp</h3>
+        <p class="note" style="margin:0 0 12px;max-width:84ch">Câte autobuze presupune orarul, câte ar trebui la viteza reală și câte au circulat de fapt. Ce rămâne între ultimele două e tot timpul pentru pauze la capete și pentru rezervă.</p>
+        <figure class="chart" id="fleetChart"></figure>
+        <div class="key" id="fleetKey"></div>
+        <details class="more"><summary>Vezi orele ca tabel</summary><div class="scroll"><table id="hoursTable"></table></div></details>
+      </div>
+    </section>
+
+    <section class="block" aria-labelledby="h-slow">
+      <div class="sec-head"><h2 id="h-slow">Unde merg încet autobuzele</h2>
+        <span class="note">porțiuni de la o stație la următoarea, cu tot cu opririle, față de intervalul cel mai liber al zilei</span></div>
+      <div class="seg" role="group" aria-label="Intervalul orar al hărții" id="bands" style="margin-bottom:12px"></div>
+      <div class="mapwrap">
+        <div>
+          <div class="map" id="map" role="region" aria-label="Harta porțiunilor lente; aceleași date sunt în lista de alături"></div>
+          <div class="key" id="mapKey"></div>
+        </div>
+        <div class="card tight">
+          <h3 id="slowTitle">Unde se pierde cel mai mult timp</h3>
+          <p class="note" style="margin:0 0 4px">ore-autobuz pe zi, față de intervalul cel mai liber; apasă ca să vezi porțiunea pe hartă</p>
+          <ol class="slowlist" id="slowList"></ol>
+        </div>
+      </div>
+    </section>
+
+    <section class="block" aria-labelledby="h-lines">
+      <div class="sec-head"><h2 id="h-lines">Pe linii</h2><span class="note">apasă pe un cap de coloană ca să ordonezi; pe numărul liniei, pentru analiza traseului ei</span></div>
+      <div class="card"><div class="scroll"><table id="lines"></table></div></div>
+    </section>
+
+    <section class="block" aria-labelledby="h-bus">
+      <div class="sec-head"><h2 id="h-bus">Autobuze</h2><span class="note" id="busNote"></span></div>
+      <div class="cols">
+        <div class="card"><h3>Cele mai solicitate</h3><p class="note" style="margin:0 0 4px">de urmărit la planificarea reviziilor</p><ol class="rank bus" id="busTop"></ol></div>
+        <div class="card"><h3>Folosite puțin</h3><p class="note" style="margin:0 0 4px">sub 80 km pe zi: rezerve, ieșiri scurte sau autobuze în atelier</p><ol class="rank bus" id="busLow"></ol></div>
+      </div>
+      <details class="more no-print"><summary>Toate autobuzele, ca tabel</summary><div class="card" style="margin-top:12px"><div class="scroll"><table id="busTable"></table></div></div></details>
+    </section>
+
+    <section class="block" aria-labelledby="h-method">
+      <details class="more print-open"><summary><h2 id="h-method" style="display:inline">Cum calculăm</h2> <span class="note">– de unde vine fiecare cifră</span></summary>
+        <div class="card method" style="margin-top:12px" id="method"></div></details>
+    </section>
+
+    <section class="trust" id="trust" aria-label="Cât de sigure sunt cifrele"></section>
+  </main>
+
+  <footer class="foot">Transit TGM · demo neoficial · calculat din pozițiile GPS publice ale autobuzelor Transport Local SA, comparate cu orarul publicat · uz intern</footer>
+</div>
+
+<script src="/statistici.js"></script>
+<script>
+'use strict';
+const { esc, dec, pct0, int, plural, hh, dayLabel, lineBadge, changeBy } = TGM;
+const $ = (id) => document.getElementById(id);
+const Q = new URLSearchParams(location.search);
+let mode = ['ieri', '7zile', '30zile'].includes(Q.get('perioada')) ? Q.get('perioada') : '7zile';
+let dayType = ['lucru', 'weekend'].includes(Q.get('zile')) ? Q.get('zile') : '';
+let data = null, routesMeta = {}, band = null, mapFc = null, map = null, popup = null, mapTok = 0;
+let lineState = { key: 'sort_order', dir: 1 }, busState = { key: 'km_day', dir: -1 };
+
+const kmh = (v) => v == null ? '–' : `${dec(v, 1, 1)} km/h`;
+const one = (v) => v == null ? '–' : dec(v, 1, 1);
+const nd = () => Math.max(1, data?.days?.length || 0);
+const color = (id) => routesMeta[id]?.display_color;
+const byNum = (a, b) => String(a).localeCompare(String(b), 'ro', { numeric: true });
+const linesText = (names) => {
+  const n = [...(names || [])].sort(byNum);
+  return n.length === 1 ? `linia ${esc(n[0])}` : `liniile ${n.map(esc).join(', ')}`;
+};
+const shortBand = (b) => ({ '05-07': 'până la 07', '07-09': '07–09', '09-14': '09–14', '14-18': '14–18', '18-24': 'după 18' })[b] || b;
+const bandText = (b) => ({ '05-07': 'până la 07:00', '07-09': 'la 07:00–09:00', '09-14': 'la 09:00–14:00', '14-18': 'la 14:00–18:00', '18-24': 'după 18:00' })[b] || b;
+
+function addDays(isoDate, n) { const d = new Date(isoDate + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+function range() {
+  const t = TGM.todayRO(), y = addDays(t, -1);
+  return mode === 'ieri' ? { from: y, to: y } : mode === '7zile' ? { from: addDays(t, -7), to: y } : { from: addDays(t, -30), to: y };
+}
+const prevName = () => (mode === 'ieri' ? 'ziua de dinainte' : mode === '7zile' ? 'cele 7 zile de dinainte' : 'cele 30 de zile de dinainte');
+function periodLabel() {
+  const { from, to } = range();
+  return mode === 'ieri' ? `ieri, ${dayLabel(to)}` : `${mode === '7zile' ? 'ultimele 7 zile' : 'ultimele 30 de zile'} (${dayLabel(from)} – ${dayLabel(to)})`;
+}
+function syncUrl() {
+  const u = new URLSearchParams();
+  if (mode !== '7zile') u.set('perioada', mode);
+  if (dayType) u.set('zile', dayType);
+  history.replaceState(null, '', u.toString() ? `?${u}` : location.pathname);
+}
+
+// ——— date ———
+async function load() {
+  const { from, to } = range();
+  syncUrl();
+  $('main').setAttribute('aria-busy', 'true');
+  $('error').innerHTML = '';
+  try {
+    data = await TGM.rpc('ops_overview', { p_from: from, p_to: to, p_day_type: dayType || null });
+    render();
+    loadMap();
+  } catch (e) {
+    $('error').innerHTML = `<div class="card error" style="margin-top:16px">Datele nu s-au putut încărca: ${esc(e.message)}.</div>`;
+  } finally {
+    $('main').setAttribute('aria-busy', 'false');
+  }
+}
+
+function render() {
+  const S = data.summary;
+  const meta = [periodLabel()];
+  meta.push(data.days.length ? `${plural(data.days.length, 'zi', 'zile')} cu date` : 'nicio zi cu date');
+  if (S) meta.push(`${plural(Math.round(S.buses_day), 'autobuz', 'autobuze')} pe zi, urmărite prin GPS`);
+  if (data.days_excluded.length) meta.push(`fără ${data.days_excluded.map(dayLabel).join(', ')} (colectare incompletă)`);
+  $('meta').innerHTML = meta.map(esc).join('<span class="sep" aria-hidden="true">·</span>');
+  document.querySelectorAll('.page-head .seg button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.p === mode));
+  $('dayType').value = dayType;
+  if (!S) { renderEmpty(); return; }
+  renderFindings();
+  renderStats();
+  renderHours();
+  renderBands();
+  renderLines();
+  renderBuses();
+  renderMethod();
+  renderTrust();
+}
+
+function renderEmpty() {
+  $('findings').innerHTML = `<li><span class="dot info" aria-hidden="true"></span><span>Nu avem încă date pentru ${esc(periodLabel())}${dayType ? ` (${dayType === 'lucru' ? 'zile lucrătoare' : 'weekend și sărbători'})` : ''}. Kilometrii și vitezele se calculează în fiecare noapte pentru ziua de ieri; primele zile complete sunt 8 și 9 decembrie.</span></li>`;
+  ['stats', 'speedChart', 'speedKey', 'fleetChart', 'fleetKey', 'hoursTable', 'bands', 'slowList', 'mapKey', 'lines', 'busTop', 'busLow', 'busTable', 'trust'].forEach((id) => { $(id).innerHTML = ''; });
+  $('busNote').textContent = '';
+}
+
+// ——— pe scurt: fiecare frază are cifra ei și ce înseamnă pentru decizie ———
+function renderFindings() {
+  const S = data.summary, n = nd(), items = [];
+  const li = (tone, html) => `<li><span class="dot ${tone}" aria-hidden="true"></span><span>${html}</span></li>`;
+
+  items.push(li('info', `Autobuzele au parcurs <b>${int(S.km_gps_day)} km pe zi</b>, după GPS: ${int(S.km_trip_day)} km în cursă și <b>${int(S.km_dead_day)} km fără călători</b> (${pct0(S.dead_pct)}) – drumuri la și de la autobază și mutări între linii.`));
+
+  const hrs = data.hours.filter((r) => r.act_kmh != null && r.trips >= 15 * n);
+  const slow = [...hrs].sort((a, b) => a.act_kmh - b.act_kmh).slice(0, 2).sort((a, b) => a.hour - b.hour);
+  const extra = S.time_extra_pct;
+  items.push(li(extra >= 5 ? 'bad' : 'info', `Viteza comercială a fost <b>${kmh(S.speed_act)}</b>, față de ${kmh(S.speed_sched)} cât presupune orarul: ${
+    extra > 1 ? `cursele durează în medie cu <b>${pct0(extra)} mai mult</b> decât scrie.` : extra < -1 ? `cursele sunt în medie cu ${pct0(-extra)} mai scurte decât în orar.` : 'cursele durează cam cât scrie în orar.'
+  }${slow.length ? ` Cel mai încet merg la ${slow.map((r) => `${hh(r.hour)} (${kmh(r.act_kmh)})`).join(' și ')}.` : ''}`));
+
+  const fl = data.hours.filter((r) => r.need_real != null && r.trips >= 15 * n);
+  const pk = fl.reduce((a, r) => (!a || r.need_real - r.conc > a.need_real - a.conc ? r : a), null);
+  if (pk && pk.need_real - pk.conc >= 2) {
+    const slack = pk.moving - pk.need_real;
+    items.push(li(slack <= 5 ? 'bad' : 'early', `La ${hh(pk.hour)}–${hh(pk.hour + 1)}, ca să facă toate cursele din orar la viteza reală, ar trebui să fie în mers deodată <b>${plural(Math.round(pk.need_real), 'autobuz', 'autobuze')}</b>, nu ${int(pk.conc)} cât presupune orarul. Au circulat ${int(pk.moving)}: ${
+      slack <= 5 ? 'aproape nu mai rămâne timp de pauză la capete, așa că întârzierea unei curse trece în următoarea.' : `rămân circa ${int(slack)} pentru pauze la capete și rezervă.`}`));
+  }
+
+  const sg = data.segments;
+  if (sg.length) {
+    const t = sg[0], top5 = sg.slice(0, 5).reduce((a, x) => a + +x.lost_h_day, 0);
+    const lei = data.cost_bus_hour ? `, circa ${int(t.lost_h_day * data.cost_bus_hour)} lei pe zi` : '';
+    items.push(li('bad', `Cel mai mult timp se pierde între <b>${esc(t.from_name)}</b> și <b>${esc(t.to_name)}</b> (${linesText(t.lines)}): ${bandText(t.band)} autobuzele merg cu <b>${kmh(t.kmh)}</b>, față de ${kmh(t.ref_kmh)} când e liber. Pe toată ziua, porțiunea costă <b>${one(t.lost_h_day)} ore-autobuz</b>${lei}. Primele 5 porțiuni adună ${one(top5)} din cele ${plural(Math.round(S.lost_h_day), 'oră pierdută', 'ore pierdute')} zilnic în toată rețeaua: acolo ajută cel mai mult o bandă dedicată sau prioritatea la semafor.`));
+  }
+
+  const far = data.lines.filter((l) => l.time_extra_pct != null && l.speed_trips >= 20 * n).sort((a, b) => b.time_extra_pct - a.time_extra_pct)[0];
+  if (far && far.time_extra_pct >= 10) {
+    items.push(li('early', `<b>Linia ${esc(far.short_name)}</b> e cea mai departe de orar: ${kmh(far.act_kmh)} față de ${kmh(far.sched_kmh)}, cursele durează cu <b>${pct0(far.time_extra_pct)} mai mult</b>. Orarul ei nu e realist; unde se pierde timpul și ce orar ar merge, în <a href="/raport?linie=${encodeURIComponent(far.route_id)}#traseu">analiza traseului</a>.`));
+  }
+
+  const V = data.vehicles;
+  if (V.n) {
+    const low = V.low.length;
+    items.push(li('info', `Jumătate din autobuze fac peste <b>${int(V.p50)} km pe zi</b>; cele mai solicitate trec de ${int(V.top[0]?.km_day)} km.${low ? ` ${plural(low, 'autobuz a', 'autobuze au')} mers sub 80 km pe zi: rezerve, ieșiri scurte sau autobuze în atelier.` : ''}`));
+  }
+  if (n < 5) items.push(li('info', `Avem date pentru ${plural(n, 'zi', 'zile')}: cifrele devin stabile după 2–3 săptămâni de colectare.`));
+  $('findings').innerHTML = items.join('');
+}
+
+function renderStats() {
+  const S = data.summary, P = data.prev, pn = prevName();
+  const vs = (c) => (c ? `${c.html} față de ${pn}` : `fără date pentru ${pn}`);
+  const tiles = [
+    { label: 'Km pe zi', fig: int(S.km_gps_day),
+      cmp: vs(P && changeBy(S.km_gps_day, P.km_gps_day, { better: 'none', unit: 'km' })),
+      help: 'parcurși de toate autobuzele, după GPS' },
+    { label: 'Fără călători', fig: pct0(S.dead_pct),
+      cmp: `${int(S.km_dead_day)} km pe zi · ${vs(P && changeBy(S.dead_pct, P.dead_pct, { better: 'down', unit: 'puncte', digits: 1, flatAbs: 0.5, flatRel: 0 }))}`,
+      help: 'drumuri la și de la autobază și mutări între linii' },
+    { label: 'Viteza comercială', fig: `${dec(S.speed_act, 1, 1)}<small>km/h</small>`,
+      cmp: `în orar ${kmh(S.speed_sched)} · ${vs(P && changeBy(S.speed_act, P.speed_act, { better: 'up', unit: 'km/h', digits: 1, flatAbs: 0.2, flatRel: 0 }))}`,
+      help: 'distanța cursei împărțită la durata ei, cu tot cu opririle' },
+    { label: 'Timp pierdut pe porțiuni lente', fig: `${int(S.lost_h_day)}<small>ore pe zi</small>`,
+      cmp: data.cost_bus_hour ? `circa ${int(S.lost_h_day * data.cost_bus_hour)} lei pe zi` : vs(P && changeBy(S.lost_h_day, P.lost_h_day, { better: 'down', unit: 'ore', flatRel: 0.03 })),
+      help: 'ore-autobuz în plus față de intervalul cel mai liber al zilei, pe aceleași porțiuni' },
+  ];
+  $('stats').innerHTML = tiles.map((t) => `<div class="stat"><div class="label">${esc(t.label)}</div><div class="fig">${t.fig}</div><div class="cmp">${t.cmp}</div><div class="help">${esc(t.help)}</div></div>`).join('');
+}
+
+// ——— pe ore ———
+function hourRows() {
+  const n = nd();
+  return data.hours.filter((r) => r.conc >= 1 || r.trips >= 15 * n).map((r) => {
+    const ok = r.trips >= 15 * n;
+    return { hour: r.hour, trips: r.trips, act: ok ? r.act_kmh : null, sch: ok ? r.sched_kmh : null, conc: r.conc, need: ok ? r.need_real : null, moving: r.moving };
+  });
+}
+function renderHours() {
+  const rows = hourRows();
+  const SP = [
+    { key: 'sch', name: 'viteza din orar', end: 'în orar', color: 'var(--series-ref)', dash: true },
+    { key: 'act', name: 'viteza reală', end: 'reală', color: 'var(--series-1)' },
+  ];
+  const FL = [
+    { key: 'moving', name: 'au circulat', end: 'au circulat', color: 'var(--ink-3)', width: 1.5 },
+    { key: 'conc', name: 'necesare după orar', end: 'după orar', color: 'var(--series-ref)', dash: true },
+    { key: 'need', name: 'necesare la viteza reală', end: 'la viteza reală', color: 'var(--series-1)' },
+  ];
+  TGM.lineChart($('speedChart'), rows.filter((r) => r.act != null), SP, {
+    unit: 'km/h', fmt: (v) => dec(v, 1, 0), yTitle: 'km/h',
+    desc: 'Viteza comercială pe ore, reală și din orar, în kilometri pe oră. Valorile sunt și în tabelul de dedesubt.',
+    extra: (r) => `<div class="r">${plural(r.trips, 'cursă măsurată', 'curse măsurate')}</div>` });
+  TGM.lineChart($('fleetChart'), rows, FL, {
+    fmt: (v) => int(v), zero: true, yTitle: 'autobuze',
+    desc: 'Autobuze în mers în același timp, pe ore: câte au circulat, câte cere orarul și câte ar trebui la viteza reală. Valorile sunt și în tabelul de dedesubt.' });
+  const key = (ss) => ss.map((s) => `<span><i class="lnk${s.dash ? ' dash' : ''}" style="border-color:${s.color}"></i>${esc(s.name)}</span>`).join('');
+  $('speedKey').innerHTML = key(SP);
+  $('fleetKey').innerHTML = key(FL);
+  $('hoursTable').innerHTML = `<caption class="sr">Viteza și autobuzele pe ore</caption>
+    <thead><tr><th scope="col">Ora</th><th scope="col" class="num">Curse măsurate</th><th scope="col" class="num">Viteza reală</th><th scope="col" class="num">Viteza din orar</th>
+    <th scope="col" class="num">Au circulat</th><th scope="col" class="num">Necesare după orar</th><th scope="col" class="num">Necesare la viteza reală</th></tr></thead>
+    <tbody>${rows.map((r) => `<tr><th scope="row">${hh(r.hour)}</th><td class="num">${int(r.trips)}</td><td class="num">${kmh(r.act)}</td><td class="num">${kmh(r.sch)}</td>
+      <td class="num">${int(r.moving)}</td><td class="num">${int(r.conc)}</td><td class="num">${r.need == null ? '–' : int(r.need)}</td></tr>`).join('')}</tbody>`;
+}
+
+// ——— harta porțiunilor lente ———
+function renderBands() {
+  const bs = data.bands.filter((b) => b.lost_h_day != null);
+  if (!bs.length) { $('bands').innerHTML = ''; return; }
+  if (!band || !bs.some((b) => b.band === band)) band = bs.reduce((a, b) => (+b.lost_h_day > +a.lost_h_day ? b : a)).band;
+  $('bands').innerHTML = bs.map((b) => `<button type="button" data-b="${esc(b.band)}" aria-pressed="${b.band === band}">${esc(shortBand(b.band))}</button>`).join('');
+  $('bands').querySelectorAll('button').forEach((x) => { x.onclick = () => { band = x.dataset.b; renderBands(); loadMap(); }; });
+}
+const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const speedClass = (k) => (k == null ? 'none' : k < 10 ? 's3' : k < 15 ? 's2' : k < 20 ? 's1' : 'ok');
+const CLASS_VAR = { s3: '--slow-3', s2: '--slow-2', s1: '--slow-1', ok: '--map-ok', none: '--map-none' };
+
+async function loadMap() {
+  if (!band) return;
+  const tok = ++mapTok, { from, to } = range();
+  $('slowList').innerHTML = '<li class="muted" style="padding:12px 0">Se încarcă…</li>';
+  try {
+    const fc = await TGM.rpc('ops_speed_map', { p_from: from, p_to: to, p_band: band, p_day_type: dayType || null });
+    if (tok !== mapTok) return;
+    // porțiunile lente se desenează ultimele, ca să rămână deasupra celor rapide de pe aceeași stradă
+    fc.features.sort((a, b) => (b.properties.kmh ?? 99) - (a.properties.kmh ?? 99));
+    fc.features.forEach((f, i) => { f.id = i; f.properties.cls = speedClass(f.properties.kmh); });
+    mapFc = fc;
+    renderSlowList();
+    renderMapKey();
+    await drawMap();
+  } catch (e) {
+    if (tok === mapTok) $('slowList').innerHTML = `<li class="muted" style="padding:12px 0">Nu s-a putut încărca: ${esc(e.message)}.</li>`;
+  }
+}
+
+function renderSlowList() {
+  const top = mapFc.features.filter((f) => f.properties.lost_h_day > 0).sort((a, b) => b.properties.lost_h_day - a.properties.lost_h_day).slice(0, 8);
+  $('slowTitle').textContent = `Unde se pierde cel mai mult timp ${bandText(band)}`;
+  if (!top.length) { $('slowList').innerHTML = '<li class="muted" style="padding:12px 0">Nu sunt porțiuni cu timp pierdut în acest interval.</li>'; return; }
+  $('slowList').innerHTML = top.map((f) => {
+    const p = f.properties;
+    return `<li><button type="button" data-id="${f.id}" aria-pressed="false">
+      <span class="sw" style="background:var(${CLASS_VAR[p.cls]})" aria-hidden="true"></span>
+      <span class="what"><span class="main">${esc(p.from_name)} → ${esc(p.to_name)}</span>
+        <span class="sub">${kmh(p.kmh)} · liber ${kmh(p.ref_kmh)} · ${linesText(p.lines)}</span></span>
+      <span class="n">${one(p.lost_h_day)}<small>ore pe zi</small></span></button></li>`;
+  }).join('');
+  $('slowList').querySelectorAll('button').forEach((b) => { b.onclick = () => select(+b.dataset.id, true); });
+}
+
+function renderMapKey() {
+  const items = [['s3', 'sub 10 km/h'], ['s2', '10–15 km/h'], ['s1', '15–20 km/h'], ['ok', 'peste 20 km/h'], ['none', 'prea puține treceri']];
+  $('mapKey').innerHTML = items.map(([c, t]) => `<span><i style="background:var(${CLASS_VAR[c]})"></i>${t}</span>`).join('') + `<span>${esc(bandText(band))}, media zilelor din perioadă</span>`;
+}
+
+function popupHtml(p) {
+  return `<b>${esc(p.from_name)} → ${esc(p.to_name)}</b><br>`
+    + (p.kmh == null ? `prea puține treceri ${esc(bandText(band))}<br>` : `${esc(bandText(band))}: <b>${kmh(p.kmh)}</b> (în orar ${kmh(p.sched_kmh)})<br>`)
+    + (p.ref_kmh != null ? `când e liber: ${kmh(p.ref_kmh)}${p.lost_h_day > 0 ? ` · se pierd <b>${one(p.lost_h_day)} ore pe zi</b>` : ''}<br>` : '')
+    + `${linesText(p.lines)} · ${plural(Math.round(p.n_day), 'trecere', 'treceri')} pe zi`;
+}
+
+function loadMapLib() {
+  if (window.maplibregl) return Promise.resolve();
+  return new Promise((res, rej) => {
+    const l = document.createElement('link');
+    l.rel = 'stylesheet'; l.href = 'https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.css';
+    document.head.append(l);
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.js';
+    s.onload = res; s.onerror = () => rej(new Error('biblioteca hărții nu s-a încărcat'));
+    document.head.append(s);
+  });
+}
+const hasWebGL = () => { try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch { return false; } };
+const noMap = (why) => { $('map').innerHTML = `<div class="empty">Harta nu se poate afișa aici (${esc(why)}). Lista de alături are aceleași porțiuni.</div>`; };
+
+async function drawMap() {
+  if (!hasWebGL()) { noMap('browserul nu are WebGL'); return; }
+  try { await loadMapLib(); } catch (e) { noMap(e.message); return; }
+  const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+  const paintColor = ['match', ['get', 'cls'], 's3', css('--slow-3'), 's2', css('--slow-2'), 's1', css('--slow-1'), 'ok', css('--map-ok'), css('--map-none')];
+  if (!map) {
+    const b = bounds(mapFc);
+    map = new maplibregl.Map({
+      container: 'map', style: `https://tiles.openfreemap.org/styles/${dark ? 'dark' : 'positron'}`,
+      bounds: b, fitBoundsOptions: { padding: 24 }, attributionControl: { compact: true }, cooperativeGestures: true,
+      preserveDrawingBuffer: true, canvasContextAttributes: { preserveDrawingBuffer: true },
+      locale: {
+        'CooperativeGesturesHandler.WindowsHelpText': 'Ține apăsat Ctrl și folosește rotița ca să mărești harta',
+        'CooperativeGesturesHandler.MacHelpText': 'Ține apăsat ⌘ și folosește rotița ca să mărești harta',
+        'CooperativeGesturesHandler.MobileHelpText': 'Folosește două degete ca să miști harta',
+        'NavigationControl.ZoomIn': 'Mărește', 'NavigationControl.ZoomOut': 'Micșorează',
+      },
+    });
+    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+    popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, maxWidth: '300px', offset: 10 });
+    await new Promise((res) => map.once('load', res));
+    map.addSource('seg', { type: 'geojson', data: mapFc });
+    const w = (a, b) => ['interpolate', ['linear'], ['zoom'], 11, a, 16, b];
+    const slowF = ['in', ['get', 'cls'], ['literal', ['s1', 's2', 's3']]];
+    map.addLayer({ id: 'seg-base', type: 'line', source: 'seg', filter: ['!', slowF], layout: { 'line-cap': 'round', 'line-join': 'round' },
+                   paint: { 'line-color': paintColor, 'line-width': w(1.5, 4) } });
+    map.addLayer({ id: 'seg-sel', type: 'line', source: 'seg', filter: ['==', ['id'], -1], layout: { 'line-cap': 'round', 'line-join': 'round' },
+                   paint: { 'line-color': css('--ink'), 'line-width': w(9, 16), 'line-opacity': 0.85 } });
+    map.addLayer({ id: 'seg-casing', type: 'line', source: 'seg', filter: slowF, layout: { 'line-cap': 'round', 'line-join': 'round' },
+                   paint: { 'line-color': dark ? '#1e1e1e' : '#ffffff', 'line-width': w(5, 11) } });
+    map.addLayer({ id: 'seg-slow', type: 'line', source: 'seg', filter: slowF, layout: { 'line-cap': 'round', 'line-join': 'round' },
+                   paint: { 'line-color': paintColor, 'line-width': w(3, 7) } });
+    const layers = ['seg-slow', 'seg-base'];
+    map.on('mousemove', layers, (e) => {
+      map.getCanvas().style.cursor = 'pointer';
+      popup.setLngLat(e.lngLat).setHTML(popupHtml(e.features[0].properties)).addTo(map);
+    });
+    map.on('mouseleave', layers, () => { map.getCanvas().style.cursor = ''; if (selected == null) popup.remove(); });
+    map.on('click', layers, (e) => { select(e.features[0].id, false, e.lngLat); });
+  } else {
+    map.getSource('seg').setData(mapFc);
+    map.setPaintProperty('seg-slow', 'line-color', paintColor);
+    map.setPaintProperty('seg-base', 'line-color', paintColor);
+    selected = null; map.setFilter('seg-sel', ['==', ['id'], -1]); popup.remove();
+  }
+}
+let selected = null;
+function select(id, fly, at) {
+  const f = mapFc.features.find((x) => x.id === id);
+  if (!f) return;
+  selected = id;
+  document.querySelectorAll('#slowList button').forEach((b) => b.setAttribute('aria-pressed', +b.dataset.id === id));
+  if (!map || !map.getLayer('seg-sel')) return;
+  map.setFilter('seg-sel', ['==', ['id'], id]);
+  const c = f.geometry.coordinates, mid = c[Math.floor(c.length / 2)];
+  if (fly) map.fitBounds(bounds({ features: [f] }), { padding: 80, maxZoom: 16, duration: 600 });
+  popup.setLngLat(at || mid).setHTML(popupHtml(f.properties)).addTo(map);
+}
+function bounds(fc) {
+  let w = 180, s = 90, e = -180, n = -90;
+  fc.features.forEach((f) => f.geometry.coordinates.forEach(([x, y]) => { w = Math.min(w, x); e = Math.max(e, x); s = Math.min(s, y); n = Math.max(n, y); }));
+  return [[w, s], [e, n]];
+}
+
+// ——— pe linii ———
+function renderLines() {
+  const rows = data.lines.map((l) => ({ ...l, sort_order: routesMeta[l.route_id]?.sort_order ?? l.sort_order ?? 999 }));
+  const cols = [
+    { key: 'sort_order', label: 'Linia', first: 'asc', cell: (r) => lineBadge(r.short_name, color(r.route_id), `/raport?linie=${encodeURIComponent(r.route_id)}#traseu`) },
+    { key: 'trips_day', label: 'Curse pe zi, în orar', num: true, first: 'desc', cell: (r) => int(r.trips_day) },
+    { key: 'km_sched_day', label: 'Km pe zi, în orar', num: true, first: 'desc', cell: (r) => int(r.km_sched_day) },
+    { key: 'real_pct', label: 'Km confirmați prin GPS', num: true, first: 'asc', cell: (r) => (r.real_pct == null ? '–' : `<span class="${r.real_pct < 70 ? 'er' : ''}">${pct0(r.real_pct)}</span>`) },
+    { key: 'act_kmh', label: 'Viteza reală', num: true, first: 'asc', cell: (r) => kmh(r.act_kmh) },
+    { key: 'sched_kmh', label: 'Viteza din orar', num: true, first: 'asc', cell: (r) => kmh(r.sched_kmh) },
+    { key: 'time_extra_pct', label: 'Timp în plus față de orar', num: true, first: 'desc',
+      cell: (r) => (r.time_extra_pct == null ? '–' : `<span class="${r.time_extra_pct >= 15 ? 'lo' : ''}">${r.time_extra_pct > 0 ? '+' : r.time_extra_pct < 0 ? '−' : ''}${pct0(Math.abs(r.time_extra_pct))}</span>`) },
+    { key: 'peak_kmh', label: 'Viteza la 14–18', num: true, first: 'asc', cell: (r) => kmh(r.peak_kmh) },
+    { key: 'buses_day', label: 'Autobuze pe zi', num: true, first: 'desc', cell: (r) => (r.buses_day == null ? '–' : int(r.buses_day)) },
+  ];
+  TGM.sortableTable($('lines'), rows, cols, lineState, 'Kilometri și viteză pe linii');
+}
+
+// ——— autobuze ———
+function renderBuses() {
+  const V = data.vehicles;
+  $('busNote').textContent = V.n ? `km pe autobuz și zi: 1 din 10 sub ${int(V.p10)} · jumătate peste ${int(V.p50)} · 1 din 10 peste ${int(V.p90)}` : '';
+  const item = (v) => `<li><span class="chip">${esc(v.vehicle_id)}</span>
+      <div class="what"><div class="main">${int(v.km_day)} km pe zi · ${one(v.h_span)} ore în circulație</div>
+      <div class="sub">${v.lines?.length ? linesText(v.lines) : 'fără curse potrivite'} · ${one(v.trips_day)} curse pe zi${v.days > 1 ? ` · ${plural(v.days, 'zi', 'zile')}` : ''}</div></div>
+      <div class="n">${int(v.km_total)}<small>km în perioadă</small></div></li>`;
+  $('busTop').innerHTML = V.top.slice(0, 6).map(item).join('') || '<li class="muted">–</li>';
+  $('busLow').innerHTML = V.low.slice(0, 6).map(item).join('') || '<li class="muted" style="display:block">Toate autobuzele au mers peste 80 km pe zi.</li>';
+  const cols = [
+    { key: 'vehicle_id', label: 'Autobuzul', first: 'asc', cell: (v) => esc(v.vehicle_id) },
+    { key: 'days', label: 'Zile', num: true, first: 'desc', cell: (v) => int(v.days) },
+    { key: 'km_day', label: 'Km pe zi', num: true, first: 'desc', cell: (v) => int(v.km_day) },
+    { key: 'km_trip_day', label: 'din care în cursă', num: true, first: 'desc', cell: (v) => int(v.km_trip_day) },
+    { key: 'h_span', label: 'Ore în circulație', num: true, first: 'desc', cell: (v) => one(v.h_span) },
+    { key: 'trips_day', label: 'Curse pe zi', num: true, first: 'desc', cell: (v) => one(v.trips_day) },
+    { key: 'lines_txt', label: 'Linii', first: 'asc', cell: (v) => esc(v.lines_txt || '–') },
+    { key: 'km_total', label: 'Km în perioadă', num: true, first: 'desc', cell: (v) => int(v.km_total) },
+  ];
+  TGM.sortableTable($('busTable'), V.all.map((v) => ({ ...v, lines_txt: [...(v.lines || [])].sort(byNum).join(', ') })), cols, busState, 'Kilometri pe autobuz');
+}
+
+// ——— metodologie și încredere ———
+function renderMethod() {
+  const rows = [
+    ['Kilometri', 'Din pozițiile GPS ale autobuzelor (una la circa 12 secunde). Nu se socotesc golurile de semnal mai lungi de 5 minute, salturile de GPS (peste 90 km/h) și deplasările sub 10 m – tremurul GPS-ului unui autobuz oprit. Pozițiile luate la câteva secunde taie curbele, așa că GPS-ul dă cu circa 5% mai puțin decât lungimea traseului (verificat pe curse).'],
+    ['În cursă și fără călători', 'În cursă: între plecarea din prima stație și sosirea în ultima, pentru cursele potrivite pe autobuz. Fără călători: tot restul – drumurile la și de la autobază, mutările între linii, dar și cursele pe care nu le-am putut potrivi.'],
+    ['Km confirmați prin GPS', 'Lungimea traseului pentru cursele văzute în cel puțin 80% din stații, față de km din orar. Ca în Raport: o cursă fără GPS nu e socotită anulată.'],
+    ['Viteza comercială', 'Distanța pe traseu de la prima la ultima stație văzută, împărțită la timpul real dintre ele, cu tot cu opririle. Intră doar cursele văzute pe cel puțin jumătate din traseu. Viteza din orar: aceeași distanță, împărțită la timpul din orar.'],
+    ['Timp pierdut pe porțiuni lente', 'Pe fiecare porțiune de la o stație la următoarea: cât durează în medie în fiecare interval orar, față de intervalul cel mai rapid al zilei pe aceeași porțiune (de obicei dimineața devreme sau seara). Include și opririle mai lungi în stații la orele aglomerate. Doar porțiuni cu cel puțin 20 de treceri în intervalul de referință.'],
+    ['Autobuze în mers', 'După orar: câte curse sunt în desfășurare în același timp, în medie, în ora respectivă. La viteza reală: același număr înmulțit cu cât durează de fapt cursele din ora aceea față de orar. Au circulat: autobuzele care au parcurs cel puțin 1 km în ora respectivă, inclusiv spre și dinspre autobază.'],
+    ['Zile', 'Zilele în care colectarea noastră a mers sub 90% din program nu intră. Cifrele se calculează în fiecare noapte pentru ziua de ieri și se păstrează 400 de zile; „ieri” înseamnă ultima zi încheiată.'],
+    ['Sursa', 'Din 9 decembrie, sursa operatorului nu mai trimite linia, cursa și viteza pentru aproape toate pozițiile. Linia și cursa le stabilim noi, din traseu și orar; viteza o calculăm din poziții.'],
+  ];
+  $('method').innerHTML = `<dl>${rows.map(([t, d]) => `<dt>${esc(t)}</dt><dd>${esc(d)}</dd>`).join('')}</dl>`;
+}
+
+function renderTrust() {
+  const S = data.summary, p = [];
+  p.push(`<b>Cât de sigure sunt cifrele.</b> ${plural(data.days.length, 'zi', 'zile')} cu date. ${pct0(S.trips_seen_pct)} din cursele din orar au fost văzute prin GPS; autobuzele au fost fără semnal ${pct0(S.nogps_pct)} din timpul în care au circulat. Viteza comercială vine din ${plural(S.speed_trips, 'cursă', 'curse')} măsurate pe cel puțin jumătate din traseu.`);
+  if (!data.cost_bus_hour) p.push('Timpul pierdut e în ore-autobuz. Dacă Transport Local ne dă costul unei ore-autobuz (șofer și vehicul), pagina îl arată și în lei.');
+  p.push('Ca și restul rapoartelor, cifrele sunt pentru uz intern până la validarea metodologiei cu Transport Local.');
+  $('trust').innerHTML = p.map((x) => `<p>${x}</p>`).join('');
+}
+
+// ——— pornire ———
+function init() {
+  document.querySelectorAll('.page-head .seg button').forEach((b) => { b.onclick = () => { if (mode === b.dataset.p) return; mode = b.dataset.p; load(); }; });
+  $('dayType').onchange = () => { dayType = $('dayType').value; load(); };
+  TGM.printOpensDetails();
+  TGM.redrawOnResize(() => data?.summary && renderHours());
+  TGM.rpc('routes_overview').then((rows) => { routesMeta = Object.fromEntries(rows.map((x) => [x.route_id, x])); }).catch(() => {})
+    .finally(load);
+}
+init();
+</script>
+</body>
+</html>

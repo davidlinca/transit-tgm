@@ -1,5 +1,7 @@
 # Transit TGM – modulul de raportare (9–10 dec 2026)
 
+Pagini: `/punctualitate` (azi, operativ) · `/raport` (indicatori pe perioadă, analiza traseului) · `/viteza` (kilometri, viteză, flotă).
+
 Indicatori de performanță calculați automat din GPS + GTFS, pentru operator (Transport Local SA) și pentru ADITP. Raportul trimestrial se generează dintr-un apel. Totul rulează în Supabase (`transit-tgm`), din datele care se colectează deja.
 
 > Cifrele sunt sensibile pentru operator. Nu se publică și nu se prezintă până nu validăm metodologia cu Transport Local.
@@ -61,6 +63,8 @@ Din 10 dec, fiecare indicator are și o denumire și o explicație pentru person
 | `punctuality_lines(p_from, p_to, p_until?)` | Pe linii, cu cursele programate până la ora dată (pentru „Azi”) |
 | `route_diagnosis(p_route, p_from?, p_to?)` | Analiza traseului unei linii: pe sens, interval orar și stație – întârzierea tipică, pierderea pe porțiuni, orarul propus, efectul estimat (zile lucrătoare, cel mult 6 săptămâni) |
 | `timetable_opportunities(p_from?, p_to?, p_limit?)` | Unde ajută primul un orar ajustat, după plecările la timp câștigate pe zi |
+| `ops_overview(p_from, p_to, p_day_type?)` | Pagina „Km și viteză”: km (total, în cursă, fără călători, din orar, confirmați), viteza comercială reală / din orar, pe ore, autobuze în mers, porțiunile lente, pe linii, pe autobuze, cu perioada de aceeași lungime de dinainte |
+| `ops_speed_map(p_from, p_to, p_band, p_day_type?)` | Porțiunile rețelei ca GeoJSON, cu viteza din intervalul orar ales, viteza „când e liber” și orele pierdute |
 
 ## Verificat (9 dec)
 
@@ -99,6 +103,27 @@ Ce nu propunem: alt traseu pe străzi. Din GPS vedem unde se pierde timpul, nu c
 
 Primele rezultate (8–10 dec, 3 zile lucrătoare): linia 23 spre Spitalul Județean, 09–14: 61% → 81% la timp (+33 plecări la timp pe zi, cursa +2 min în orar); linia 5 spre Sângeorgiu de Mureș, 09–14: 58% → 71%. Linia 44: orarul nu e problema, ci mersul neregulat. Cifrele se confirmă pe 2–4 săptămâni înainte de orice discuție cu Transport Local.
 
+## Kilometri, viteză și flotă (10 dec, seara)
+
+Pagina **„Km și viteză”** (`/viteza`, `?perioada=ieri|30zile`, `&zile=lucru|weekend`), pentru deciziile de exploatare: pe scurt (fiecare frază cu cifra și ce înseamnă), 4 cifre cu comparație față de perioada de dinainte, viteza pe ore (reală / din orar), autobuzele în mers pe ore (după orar / la viteza reală / au circulat), harta porțiunilor lente pe interval orar (MapLibre + OpenFreeMap, ca harta aplicației) cu lista porțiunilor unde se pierde cel mai mult timp, tabelul pe linii, autobuzele cele mai solicitate și cele folosite puțin, metodologia.
+
+**Agregarea de noapte.** Pozițiile GPS se păstrează doar 3 zile, așa că în fiecare noapte la 05:10 (`rpt-ops-rollup` → `rpt_ops_nightly()`) ziua de ieri se strânge în tabele mici, păstrate 400 de zile: `rpt_vehicle_day` (km și ore pe autobuz), `rpt_speed_rh_day` (viteza pe linie, sens, oră), `rpt_segment_day` (porțiuni stație → stație pe interval orar), `rpt_fleet_hour_day` (autobuze pe ore), `rpt_segment_geom` (geometria porțiunilor, din traseele GTFS). 8 și 9 dec au fost calculate pe 10 dec, înainte să se șteargă pozițiile.
+
+| Mărime | Cum se calculează |
+| --- | --- |
+| **Km din GPS** | Suma deplasărilor între poziții consecutive (~12 s). Nu intră: goluri de semnal > 5 min, salturi > 90 km/h, deplasări < 10 m (tremurul unui autobuz oprit). Pragurile sunt în `rpt_settings` (`gps_max_gap_s`, `gps_max_kmh`, `gps_min_move_m`). |
+| **În cursă / fără călători** | În cursă: între prima și ultima trecere prin stație a cursei, pe același autobuz. Fără călători: restul (autobază, mutări, curse nepotrivite). |
+| **Viteza comercială** | Distanța pe traseu între prima și ultima stație văzută / timpul real, cu opririle; doar curse văzute pe ≥ 50% din traseu. Viteza din orar: aceeași distanță / timpul din orar. |
+| **Timp pierdut** | Pe porțiune: timpul în plus față de intervalul orar cel mai rapid al porțiunii (≥ 20 de treceri), reper luat din ultimele 28 de zile până la sfârșitul perioadei; se socotește pe fiecare zi, apoi se adună (media perioadei = media zilelor). Include opririle mai lungi la orele aglomerate. |
+| **Autobuze în mers** | După orar: curse în desfășurare simultan, în medie, în ora respectivă. La viteza reală: același număr × durata reală / durata din orar a curselor din ora aceea. Au circulat: autobuze cu ≥ 1 km parcurs în ora respectivă. |
+| **Lei** | Doar dacă Transport Local dă costul unei ore-autobuz (`cost_bus_hour_lei`; 0 = nesetat). |
+
+**Verificat:** km GPS în cursă față de lungimea traseului: −4,7% (pozițiile la ~12 s taie curbele; confirmat pe 6 curse: −3…−5%). Filtrele scot ~2,5% (salturi 148 km/zi, tremur). Orele pierdute se adună corect: 9 dec 135,8 + 8 dec 147,0 → media celor două zile 141,4; suma intervalelor = totalul; harta pe un interval = intervalul din rezumat. Paginile: fără erori, telefon 390 px, mod întunecat, tipărire.
+
+**Primele rezultate (8–9 dec, uz intern):** 18.295 km pe zi după GPS, din care 19% fără călători; viteza comercială 16,8 km/h față de 18,2 în orar (cursele durează cu 8% mai mult); la 07–08 ar trebui 83 de autobuze în mers la viteza reală față de 63 în orar, iar au circulat 84 – nu mai rămâne pauză la capete, de aici întârzierile care trec de la o cursă la alta; cea mai scumpă porțiune: Braseria Universității → Nicolae Iorga (5,9 km/h la 14–18, 22,7 km/h când e liber, 6,5 ore-autobuz pe zi); 141 de ore-autobuz pierdute pe zi în toată rețeaua, 60 dintre ele la 14–18.
+
+**Sursa operatorului:** din 9 dec lipsesc pentru ~99% din poziții și viteza (pe lângă linie și cursă); regulile de mai sus nu se sprijină pe ea.
+
 ## Corecturi (10 dec)
 
 - **Verificarea de noapte** alegea „autobuzele în cursă” după linia din sursa operatorului. Din 9 dec sursa nu mai trimite linia pentru ~99% din poziții, așa că a raportat „doar 6 autobuze în cursă” (alarmă falsă, afișată pe pagină). Acum: autobuz în cursă = cel puțin o trecere prin stație în ziua respectivă (103 pe 9 dec). Harta nu e afectată: liniile vin din potrivirea noastră.
@@ -126,9 +151,11 @@ Primele rezultate (8–10 dec, 3 zile lucrătoare): linia 23 spre Spitalul Jude�
 4. Conturi cu roluri (operator / ADITP / dispecer) → acces la rapoarte și la registrul de reclamații.
 5. Limitele UAT → filtrul metropolitan.
 6. De verificat cu dispeceratul: linia 4 (30 din 68 de curse văzute la prânz, 10 dec) și linia 18 (56 din 94) – autobuze fără GPS sau curse neefectuate.
-7. De urmărit: sursa operatorului nu mai trimite linia / cursa pentru aproape toate pozițiile (din 9 dec); potrivirea noastră acoperă, dar merită întrebat furnizorul.
+7. De urmărit: sursa operatorului nu mai trimite linia / cursa / viteza pentru aproape toate pozițiile (din 9 dec); potrivirea noastră acoperă, dar merită întrebat furnizorul.
+8. De la Transport Local: costul unei ore-autobuz (pentru lei pe pagina „Km și viteză”) și, dacă există, validările pe stații (pentru variante de traseu).
+9. Viteza comercială ca indicator în Raport (`rpt_indicators`), dacă apare în Anexa 10.
 
 ## Fișiere
 
-`supabase/migrations/20261209200000` … `20261209200800`, `20261209210000_punctuality_overview`, `20261210120000_stats_plain_language`, `20261210123000_stats_excluded_days_report_v3`, `20261210124500_quality_check_in_service`, `20261210125000_punctuality_lines`, `20261210140000_route_diagnosis` – aplicate deja pe proiect, în această ordine.
-`web/statistici.css`, `web/statistici.js`, `web/punctualitate.html`, `web/raport.html`.
+`supabase/migrations/20261209200000` … `20261209200800`, `20261209210000_punctuality_overview`, `20261210120000_stats_plain_language`, `20261210123000_stats_excluded_days_report_v3`, `20261210124500_quality_check_in_service`, `20261210125000_punctuality_lines`, `20261210140000_route_diagnosis`, `20261210150000_ops_km_speed`, `20261210151000_ops_api` – aplicate deja pe proiect, în această ordine.
+`web/statistici.css`, `web/statistici.js`, `web/punctualitate.html`, `web/raport.html`, `web/viteza.html`.

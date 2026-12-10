@@ -1,4 +1,4 @@
-/* Transit TGM – paginile de statistică (Punctualitate, Raport).
+/* Transit TGM – paginile de statistică (Punctualitate, Raport, Km și viteză).
    Direcția: exact, sobru, de dispecerat. Lumea: tabla de orar din autogară.
    Interfața e neutră; culoare au doar insigna liniei (semnătura), graficul pe ore și semnele de stare. */
 
@@ -8,6 +8,9 @@
   --brand:#0F766E; --focus:#0F766E;
   --good:#15803d; --bad:#c62828; --early:#955a00; --info:#4f4f4f;
   --late-fill:#d64545; --early-fill:#e3a32e; --ok-fill:#b5b5b5; --grid:rgba(23,23,23,.07);
+  --series-1:#257de0; --series-ref:#8a8a8a;
+  /* porțiuni lente pe hartă: o singură nuanță, mai închis = mai încet (verificat: monoton, contrast ≥ 2:1 pe hartă) */
+  --slow-1:#e8826d; --slow-2:#cc4433; --slow-3:#8f1d17; --map-ok:#a3a3a3; --map-none:#d4d4d4;
   --font:Onest, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --ease:cubic-bezier(.22,1,.36,1);
   color-scheme:light;
@@ -19,6 +22,8 @@
     --brand:#5EEAD4; --focus:#5EEAD4;
     --good:#4cc38a; --bad:#ff6b6b; --early:#f0b44c; --info:#ababb0;
     --late-fill:#e5484d; --early-fill:#e2a33a; --ok-fill:#5c5c62; --grid:rgba(237,237,237,.07);
+    --series-1:#338ced; --series-ref:#8e8e94;
+    --slow-1:#9a342b; --slow-2:#d9553f; --slow-3:#ff9a84; --map-ok:#6e6e75; --map-none:#3c3c41;
     color-scheme:dark;
   }
 }
@@ -87,7 +92,8 @@ h3 { font-size:14px; line-height:20px; font-weight:500; margin:0 0 8px; color:va
 .stats { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:12px; }
 .stat { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:20px; display:flex; flex-direction:column; min-height:148px; }
 .stat .label { color:var(--ink-2); font-size:14px; line-height:20px; }
-.stat .fig { font-size:32px; line-height:36px; font-weight:500; margin:8px 0 8px; letter-spacing:-.01em; }
+.stat .fig { font-size:32px; line-height:36px; font-weight:500; margin:8px 0 8px; letter-spacing:-.01em; font-variant-numeric:proportional-nums; }
+.stat .fig small { font-size:15px; font-weight:400; color:var(--ink-3); letter-spacing:0; margin-left:4px; }
 .stat .cmp { font-size:13px; line-height:18px; color:var(--ink-3); margin-top:auto; }
 .stat .help { font-size:12px; line-height:16px; color:var(--ink-3); margin-top:6px; }
 .chg { font-weight:500; white-space:nowrap; }
@@ -110,6 +116,18 @@ h3 { font-size:14px; line-height:20px; font-weight:500; margin:0 0 8px; color:va
 .tip { position:absolute; pointer-events:none; background:var(--card); border:1px solid var(--line-strong); box-shadow:0 8px 24px rgba(0,0,0,.10);
        border-radius:10px; padding:10px 12px; font-size:13px; line-height:20px; white-space:nowrap; opacity:0; transition:opacity 150ms var(--ease); z-index:5; }
 .tip .t { font-weight:500; color:var(--ink); }
+.tip .k { display:inline-block; width:14px; height:0; border-top:2px solid; vertical-align:middle; margin-right:6px; }
+.tip .k.dash { border-top-style:dashed; }
+.tip b { color:var(--ink); font-weight:500; }
+/* grafice cu linii */
+.chart .ln { fill:none; stroke-width:2; stroke-linejoin:round; stroke-linecap:round; }
+.chart .xh { stroke:var(--ink-3); stroke-width:1; }
+.chart .pt { stroke:var(--card); stroke-width:2; }
+.chart .end { font:500 12px var(--font); fill:var(--ink); }
+.chart .end .endn { font-weight:400; fill:var(--ink-3); }
+.key i.lnk { width:16px; height:0; border-radius:0; border-top:2px solid; vertical-align:middle; }
+.key i.lnk.dash { border-top-style:dashed; }
+.chart + h3 { margin-top:32px; }
 .tip .r { color:var(--ink-2); }
 details.more { margin-top:16px; color:var(--ink-2); font-size:14px; }
 details.more > summary { cursor:pointer; width:max-content; max-width:100%; color:var(--ink-2); }
@@ -151,6 +169,33 @@ td.muted, .muted { color:var(--ink-3); }
 td.stop { color:var(--ink-2); max-width:240px; overflow:hidden; text-overflow:ellipsis; }
 td .lo { color:var(--bad); font-weight:500; } td .hi { color:var(--good); font-weight:500; } td .er { color:var(--early); font-weight:500; }
 
+/* ——— harta porțiunilor lente ——— */
+.mapwrap { display:grid; grid-template-columns:minmax(0, 1.7fr) minmax(300px, 1fr); gap:12px; align-items:start; }
+.map { position:relative; height:540px; border-radius:14px; overflow:hidden; border:1px solid var(--line); background:var(--raised); }
+.map .empty { padding:24px; }
+.slowlist { list-style:none; margin:0; padding:0; counter-reset:s; }
+.slowlist li + li { border-top:1px solid var(--line); }
+.slowlist button { appearance:none; border:0; background:none; width:100%; text-align:left; cursor:pointer; padding:12px 8px; margin:0 -8px; border-radius:8px;
+                   display:grid; grid-template-columns:12px minmax(0, 1fr) auto; gap:4px 12px; align-items:start; width:calc(100% + 16px); }
+.slowlist button:hover, .slowlist button[aria-pressed="true"] { background:var(--raised); }
+.slowlist .sw { width:12px; height:4px; border-radius:2px; margin-top:8px; }
+.slowlist .main { color:var(--ink); font-size:14px; line-height:20px; }
+.slowlist .sub { color:var(--ink-3); font-size:13px; line-height:18px; }
+.slowlist .n { text-align:right; font-size:14px; line-height:20px; font-weight:500; white-space:nowrap; }
+.slowlist .n small { display:block; color:var(--ink-3); font-weight:400; font-size:12px; line-height:16px; }
+.maplibregl-popup-content { font:13px/20px var(--font); background:var(--card); color:var(--ink-2); border-radius:10px; padding:10px 12px;
+                            border:1px solid var(--line-strong); box-shadow:0 8px 24px rgba(0,0,0,.12); }
+.maplibregl-popup-content b { color:var(--ink); font-weight:500; }
+.maplibregl-popup-anchor-bottom .maplibregl-popup-tip { border-top-color:var(--card); }
+.maplibregl-popup-anchor-top .maplibregl-popup-tip { border-bottom-color:var(--card); }
+.maplibregl-popup-anchor-left .maplibregl-popup-tip { border-right-color:var(--card); }
+.maplibregl-popup-anchor-right .maplibregl-popup-tip { border-left-color:var(--card); }
+.chip { display:inline-grid; place-items:center; min-width:56px; height:28px; padding:0 8px; border-radius:6px; font-weight:500; font-size:13px;
+        background:var(--raised); color:var(--ink); border:1px solid var(--line); }
+.controls-inline { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+.controls-inline label { display:flex; gap:8px; align-items:center; color:var(--ink-3); font-size:13px; }
+.controls-inline select { background:var(--card); border:1px solid var(--line-strong); border-radius:8px; padding:6px 8px; font-size:14px; line-height:20px; }
+
 /* ——— încredere și note ——— */
 .verdict { display:flex; gap:16px; align-items:flex-start; }
 .verdict .badge { flex:none; font-weight:500; font-size:14px; line-height:20px; padding:6px 12px; border-radius:8px; background:var(--raised); border:1px solid var(--line); }
@@ -167,6 +212,8 @@ footer.foot { margin-top:40px; padding-top:16px; border-top:1px solid var(--line
 
 @media (max-width: 960px) {
   .stats { grid-template-columns:repeat(2, minmax(0, 1fr)); }
+  .mapwrap { grid-template-columns:minmax(0, 1fr); }
+  .map { height:420px; }
 }
 @media (max-width: 600px) {
   .wrap { padding:0 16px 48px; }
@@ -203,4 +250,7 @@ footer.foot { margin-top:40px; padding-top:16px; border-top:1px solid var(--line
   details { display:block; }
   details > summary { list-style:none; }
   .print-open > *:not(summary) { display:block !important; }
+  .mapwrap { grid-template-columns:1fr; }
+  .map { height:320px; break-inside:avoid; }
+  .maplibregl-ctrl { display:none !important; }
 }
