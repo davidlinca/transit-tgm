@@ -1,4 +1,4 @@
-# Transit TGM – modulul de raportare (baza, 9 dec 2026)
+# Transit TGM – modulul de raportare (9–10 dec 2026)
 
 Indicatori de performanță calculați automat din GPS + GTFS, pentru operator (Transport Local SA) și pentru ADITP. Raportul trimestrial se generează dintr-un apel. Totul rulează în Supabase (`transit-tgm`), din datele care se colectează deja.
 
@@ -35,13 +35,17 @@ Rapoartele nu ating niciodată pozițiile brute.
 | **Zile finale** | O zi agregată ca finală nu se mai recalculează (doar cu `p_force`), ca un raport deja trimis să nu se schimbe. |
 | **Comparație** | Lună întreagă → luna anterioară; trimestru → trimestrul anterior; altfel → perioada de aceeași lungime dinainte. Tendința (`mai_bine` / `mai_rau`) ține cont dacă indicatorul e mai bun în sus sau în jos. |
 | **Reclamații** | Termen = data înregistrării + 30 de zile. Indicator = răspunse în termen / (răspunse + cu termenul expirat fără răspuns); cele încă în termen nu se judecă. Un răspuns nu poate fi gol și nu se dă de două ori. |
-| **Calitatea datelor la vedere** | Fiecare raport are avertismente în limbaj simplu: zile lipsă, acoperire GPS, % curse atribuite de noi, curse cu mai multe autobuze, minute cu sursa înghețată, setul de indicatori încă nealiniat la Anexa 10. |
+| **Zile excluse** | O zi în care colectarea noastră a mers sub 90% din programul de circulație (`min_collect_pct`) nu intră în indicatori; altfel cursele nevăzute ar apărea „neefectuate”. Ex.: 7 dec (colectare 11%) scădea „curse efectuate” pe decembrie de la 77,5% la 53,4%. Raportul spune mereu care zile au fost excluse și de ce. |
+| **Încrederea în cifre** | Raportul dă un verdict (ridicată / medie / scăzută) și verificări scrise pentru personal, fiecare cu nivel: zile cu date, zile excluse, curse văzute prin GPS, sursa înghețată, curse atribuite de noi, curse la două autobuze, ziua de azi, Anexa 10. |
+| **Reperul pe pagina Punctualitate** | „Azi” se compară până la aceeași oră cu aceeași zi a săptămânii trecute; dacă nu avem date, cu ziua de dinainte – doar cu același orar (aceleași servicii GTFS: duminica nu se compară cu sâmbăta) și cu GPS pe ≥ 60% din curse. |
 
 ## Indicatorii (tabela `rpt_indicators`)
 
 Punctualitate · Întârziere mediană · Întârziere p90 · Curse realizate · Km realizați · Plecări la timp de la capăt · Regularitate · Acoperire GPS · Reclamații rezolvate în termen.
 
 Fiecare are formula, sursa, unitatea, direcția (mai mare = mai bine?), `contract_ref` și `target`. **Când primim Anexa 10, alinierea se face aici: denumiri, formule, ținte. Nu e nevoie de cod nou.** Pragurile sunt în `rpt_settings`.
+
+Din 10 dec, fiecare indicator are și o denumire și o explicație pentru personal (`plain_name`, `plain_help`): „Plecări la timp”, „Întârziere tipică”, „Întârziere mare (1 din 10)”, „Curse efectuate (confirmate prin GPS)”, „Intervale păstrate (linii dese)” etc. Explicațiile folosesc pragurile din setări (`{late_min}`, `{early_min}`…), deci rămân corecte dacă pragurile se schimbă. Ambele pagini le citesc din `rpt_glossary()`.
 
 ## API (RPC Supabase)
 
@@ -52,6 +56,9 @@ Fiecare are formula, sursa, unitatea, direcția (mai mare = mai bine?), `contrac
 | `rpt_weekly_digest(luni?)` | Săptămâna față de cea anterioară: titluri în limbaj simplu, linii și ore degradate / îmbunătățite (≥ 5 pp) |
 | `rpt_kpis(...)` | Doar indicatorii, pentru o perioadă |
 | `rpt_complaint_register(...)`, `rpt_complaint_answer(...)` | Registrul de reclamații (deocamdată doar cu cheia de serviciu) |
+| `rpt_glossary()` | Denumirile și explicațiile pentru personal + pragurile + prima / ultima zi cu date |
+| `punctuality_overview(azi \| ieri \| 7zile)` | Rezumatul perioadei, reperul de comparație valid (sau motivul pentru care lipsește), zilele cu date |
+| `punctuality_lines(p_from, p_to, p_until?)` | Pe linii, cu cursele programate până la ora dată (pentru „Azi”) |
 
 ## Verificat (9 dec)
 
@@ -61,9 +68,27 @@ Fiecare are formula, sursa, unitatea, direcția (mai mare = mai bine?), `contrac
 - **Timp:** raportul pe 2 zile ≈ 0,8 s; T4 2026 ≈ 1 s. Un trimestru complet citește ~3–6 mii de rânduri lunare (cât 3–6 zile de rânduri zilnice), deci rămâne mult sub ținta de 10 s. Testul pe un trimestru sintetic complet nu s-a mai făcut (vezi incidentul).
 - **Reclamații:** testat cu tranzacție anulată: în termen / întârziat / expirat / încă în termen → 33,3%, cum era de așteptat.
 
+## Verificat (10 dec)
+
+- **Zilele excluse:** decembrie fără 7 dec – stratul lunar și cel zilnic dau aceleași cifre (curse efectuate 77,5%, curse văzute prin GPS 91,9%).
+- **Pe linii până la o oră:** `punctuality_lines` dă aceleași cifre ca `punctuality_report` pentru 9 dec (26.813 treceri).
+- **Paginile:** fără erori în consolă, fără depășiri pe telefon (390 px), corecte în modul întunecat; raportul trimestrial se tipărește pe 5 pagini A4; graficul se poate parcurge cu tastatura.
+
 ## Incident (9 dec, 21:45)
 
 Prima variantă aduna histogramele cu un agregat care ținea în memorie o copie pe rând. Pe un trimestru sintetic a umplut memoria instanței, iar Postgres s-a repornit: ~2 minute fără colectare (21:45:34 → 21:47:42). Reparat: agregatul a fost șters, histogramele se adună acum cu `unnest` + `sum`, iar pentru lunile încheiate există stratul lunar. Regula de acum înainte: **teste de volum doar pe o ramură Supabase sau local, niciodată pe producție.**
+
+## Paginile (10 dec)
+
+Ambele pagini folosesc același sistem vizual (`web/statistici.css`, `web/statistici.js`), fontul Onest peste tot și vocabularul dispeceratului: „plecări”, „întârziate”, „înainte de orar”, „întârziere tipică”, „1 din 10 peste”, „curse văzute prin GPS” – fără „p90”, „mediană”, „pp”, „acoperire”.
+
+- **Punctualitate** (`/punctualitate`, `?perioada=ieri|7zile`): constatări pe puncte, fiecare cu cifra și reperul ei (ansamblu, ultima oră încheiată, intervalul cel mai greu, plecările înainte de orar și liniile care le fac, linia cu cele mai multe abateri, date parțiale); 4 cifre cu reper; graficul pe ore cu întârzierile în sus și plecările înainte de orar în jos (ora în curs mai deschisă, accesibil de la tastatură, cu tabel); două liste de acțiune (întârzie / pleacă înainte de orar, ordonate după numărul de plecări afectate); tabelul tuturor liniilor; se reîmprospătează singură la 5 minute pentru „Azi”. Numărul liniei duce la raportul ei.
+- **Raport** (`/raport`, filtrele în adresă: `?linie=44`, `?perioada=trimestru&t=2026-4`, `?de=…&pana=…`, `&zile=lucru`): pe scurt; 4 cifre; toți indicatorii cu explicația și denumirea oficială; cât de sigure sunt cifrele; pe luni; pe ore; unde e de intervenit; toate liniile; metodologia și verificarea tehnică pliate. Tipărirea deschide metodologia.
+
+## Corecturi (10 dec)
+
+- **Verificarea de noapte** alegea „autobuzele în cursă” după linia din sursa operatorului. Din 9 dec sursa nu mai trimite linia pentru ~99% din poziții, așa că a raportat „doar 6 autobuze în cursă” (alarmă falsă, afișată pe pagină). Acum: autobuz în cursă = cel puțin o trecere prin stație în ziua respectivă (103 pe 9 dec). Harta nu e afectată: liniile vin din potrivirea noastră.
+- **Pe linii, pentru „Azi”**, cursele văzute se raportau la toate cursele zilei (o linie apărea cu 46% la prânz). Acum la cursele programate până la ora curentă.
 
 ## Decizii de luat (David)
 
@@ -81,12 +106,15 @@ Prima variantă aduna histogramele cu un agregat care ținea în memorie o copie
 
 ## Pașii următori
 
-1. ~~Pagina „Raport” pe web~~ – gata (9 dec, 22:20): `web/raport.html` → `/raport`. Perioade: luna curentă, luna trecută, trimestru, interval. Filtre: linie, sens, tip zi. Comparație cu săgeți, calitatea datelor la vedere, topuri, tabel pe linii, metodologie. Raportul trimestrial are antet pentru ADITP. Export CSV (`;`, zecimale cu virgulă, pentru Excel în română) și tipărire curată (Print → PDF, A4). Rămâne de făcut un export XLSX nativ, dacă e nevoie.
+1. ~~Pagina „Raport” pe web~~ – gata (9 dec, 22:20; refăcută pe 10 dec, vezi „Paginile”): `web/raport.html` → `/raport`. Perioade: luna curentă, luna trecută, trimestru, interval. Filtre: linie, sens, tip zi. Comparație cu săgeți, calitatea datelor la vedere, topuri, tabel pe linii, metodologie. Raportul trimestrial are antet pentru ADITP. Export CSV (`;`, zecimale cu virgulă, pentru Excel în română) și tipărire curată (Print → PDF, A4). Rămâne de făcut un export XLSX nativ, dacă e nevoie.
 2. Sumarul săptămânal trimis automat (e-mail sau WhatsApp) lunea dimineața.
 3. Anexa 10 (HCL 269/2025 sau cerere în baza Legii 544/2001) → aliniere în `rpt_indicators`.
 4. Conturi cu roluri (operator / ADITP / dispecer) → acces la rapoarte și la registrul de reclamații.
 5. Limitele UAT → filtrul metropolitan.
+6. De verificat cu dispeceratul: linia 4 (30 din 68 de curse văzute la prânz, 10 dec) și linia 18 (56 din 94) – autobuze fără GPS sau curse neefectuate.
+7. De urmărit: sursa operatorului nu mai trimite linia / cursa pentru aproape toate pozițiile (din 9 dec); potrivirea noastră acoperă, dar merită întrebat furnizorul.
 
 ## Fișiere
 
-`supabase/migrations/20261209200000` … `20261209200800` – aplicate deja pe proiect, în această ordine.
+`supabase/migrations/20261209200000` … `20261209200800`, `20261209210000_punctuality_overview`, `20261210120000_stats_plain_language`, `20261210123000_stats_excluded_days_report_v3`, `20261210124500_quality_check_in_service`, `20261210125000_punctuality_lines` – aplicate deja pe proiect, în această ordine.
+`web/statistici.css`, `web/statistici.js`, `web/punctualitate.html`, `web/raport.html`.

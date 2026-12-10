@@ -1,0 +1,206 @@
+/* Transit TGM – paginile de statistică (Punctualitate, Raport).
+   Direcția: exact, sobru, de dispecerat. Lumea: tabla de orar din autogară.
+   Interfața e neutră; culoare au doar insigna liniei (semnătura), graficul pe ore și semnele de stare. */
+
+:root {
+  --page:#fafafa; --card:#ffffff; --raised:#f4f4f5; --line:rgba(23,23,23,.08); --line-strong:rgba(23,23,23,.14);
+  --ink:#171717; --ink-2:#4f4f4f; --ink-3:#6b6b6b;
+  --brand:#0F766E; --focus:#0F766E;
+  --good:#15803d; --bad:#c62828; --early:#955a00; --info:#4f4f4f;
+  --late-fill:#d64545; --early-fill:#e3a32e; --ok-fill:#b5b5b5; --grid:rgba(23,23,23,.07);
+  --font:Onest, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --ease:cubic-bezier(.22,1,.36,1);
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page:#141415; --card:#1b1b1d; --raised:#26262a; --line:rgba(237,237,237,.08); --line-strong:rgba(237,237,237,.16);
+    --ink:#ededed; --ink-2:#ababb0; --ink-3:#8e8e94;
+    --brand:#5EEAD4; --focus:#5EEAD4;
+    --good:#4cc38a; --bad:#ff6b6b; --early:#f0b44c; --info:#ababb0;
+    --late-fill:#e5484d; --early-fill:#e2a33a; --ok-fill:#5c5c62; --grid:rgba(237,237,237,.07);
+    color-scheme:dark;
+  }
+}
+
+* { box-sizing:border-box; }
+[hidden] { display:none !important; }
+html { -webkit-text-size-adjust:100%; }
+body { margin:0; background:var(--page); color:var(--ink); font:400 15px/22px var(--font); font-variant-numeric:tabular-nums; }
+a { color:inherit; }
+button, input, select { font:inherit; color:inherit; }
+:focus-visible { outline:2px solid var(--focus); outline-offset:2px; border-radius:6px; }
+.sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+.skip { position:absolute; left:-9999px; top:8px; background:var(--card); padding:8px 12px; border-radius:8px; border:1px solid var(--line-strong); z-index:20; }
+.skip:focus { left:16px; }
+.wrap { max-width:1200px; margin:0 auto; padding:0 32px 64px; }
+
+/* ——— antetul aplicației ——— */
+.app-head { display:flex; align-items:center; gap:24px; height:64px; border-bottom:1px solid var(--line); margin-bottom:32px; }
+.app-head .brand { font-weight:600; font-size:16px; text-decoration:none; letter-spacing:0; }
+.app-head nav { display:flex; gap:4px; }
+.app-head nav a { text-decoration:none; color:var(--ink-2); padding:6px 10px; border-radius:8px; font-size:14px;
+                  transition:background-color 150ms var(--ease), color 150ms var(--ease); }
+.app-head nav a:hover { background:var(--raised); color:var(--ink); }
+.app-head nav a[aria-current="page"] { color:var(--ink); background:var(--raised); font-weight:500; }
+.app-head .tag { margin-left:auto; }
+
+/* ——— capul paginii ——— */
+.page-head { display:flex; align-items:flex-end; justify-content:space-between; gap:16px 24px; flex-wrap:wrap; }
+.page-head > div:first-child { flex:1 1 420px; min-width:0; }
+h1 { font-size:28px; line-height:1.15; font-weight:500; margin:0; letter-spacing:-.01em; }
+.meta { color:var(--ink-3); font-size:14px; line-height:20px; margin-top:6px; display:flex; flex-wrap:wrap; gap:4px 12px; align-items:center; }
+.meta .sep { color:var(--line-strong); }
+.tag { display:inline-flex; align-items:center; height:24px; padding:0 8px; border-radius:6px; font-size:12px; line-height:16px;
+       font-weight:500; background:var(--raised); color:var(--ink-2); border:1px solid var(--line); white-space:nowrap; }
+.tag.warn { color:var(--early); }
+.tag.good { color:var(--good); }
+
+/* control de perioadă */
+.seg { display:inline-flex; padding:2px; gap:2px; background:var(--raised); border-radius:10px; border:1px solid var(--line); }
+.seg button { appearance:none; border:0; background:transparent; color:var(--ink-2); font-weight:500; font-size:14px; line-height:20px; white-space:nowrap;
+              padding:6px 12px; border-radius:8px; cursor:pointer; transition:background-color 150ms var(--ease), color 150ms var(--ease); }
+.seg button:hover { color:var(--ink); }
+.seg button[aria-pressed="true"] { background:var(--card); color:var(--ink); box-shadow:0 1px 2px rgba(0,0,0,.06), inset 0 0 0 1px var(--line); }
+
+/* ——— secțiuni ——— */
+section.block { margin-top:40px; }
+.sec-head { display:flex; align-items:baseline; justify-content:space-between; gap:8px 16px; flex-wrap:wrap; margin-bottom:12px; }
+h2 { font-size:18px; line-height:24px; font-weight:500; margin:0; }
+h3 { font-size:14px; line-height:20px; font-weight:500; margin:0 0 8px; color:var(--ink); }
+.sec-head .note, .note { color:var(--ink-3); font-size:13px; line-height:20px; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:24px; }
+.card.tight { padding:16px 20px; }
+.empty { color:var(--ink-3); padding:16px 0; }
+.error { color:var(--bad); }
+
+/* ——— constatări („Pe scurt”) ——— */
+.findings { list-style:none; margin:0; padding:0; display:grid; gap:0; }
+.findings li { display:grid; grid-template-columns:12px minmax(0, 1fr); gap:12px; padding:12px 0; border-top:1px solid var(--line); font-size:16px; line-height:24px; color:var(--ink-2); }
+.findings li:first-child { border-top:0; padding-top:0; }
+.findings li:last-child { padding-bottom:0; }
+.findings b { color:var(--ink); font-weight:500; }
+.dot { width:8px; height:8px; border-radius:50%; margin-top:8px; background:var(--ok-fill); }
+.dot.good { background:var(--good); } .dot.bad { background:var(--bad); } .dot.early { background:var(--early-fill); } .dot.info { background:var(--ink-3); }
+
+/* ——— cifre ——— */
+.stats { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:12px; }
+.stat { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:20px; display:flex; flex-direction:column; min-height:148px; }
+.stat .label { color:var(--ink-2); font-size:14px; line-height:20px; }
+.stat .fig { font-size:32px; line-height:36px; font-weight:500; margin:8px 0 8px; letter-spacing:-.01em; }
+.stat .cmp { font-size:13px; line-height:18px; color:var(--ink-3); margin-top:auto; }
+.stat .help { font-size:12px; line-height:16px; color:var(--ink-3); margin-top:6px; }
+.chg { font-weight:500; white-space:nowrap; }
+.chg.good { color:var(--good); } .chg.bad { color:var(--bad); } .chg.flat { color:var(--ink-2); }
+
+/* ——— graficul pe ore ——— */
+.chart { position:relative; margin:0; }
+.chart svg { display:block; width:100%; height:auto; overflow:visible; }
+.chart .ax { fill:var(--ink-3); font:400 11px var(--font); }
+.chart .ax-title { fill:var(--ink-2); font:500 12px var(--font); }
+.chart .val { font:500 11px var(--font); }
+.chart .val.late { fill:var(--bad); } .chart .val.early { fill:var(--early); }
+.chart .h { outline:none; cursor:default; }
+.chart .h .hit { fill:transparent; }
+.chart .h:hover .hit, .chart .h:focus-visible .hit { fill:var(--raised); }
+.chart .h:focus-visible .hit { stroke:var(--focus); stroke-width:2; }
+.chart .partial { opacity:.45; }
+.key { display:flex; gap:8px 20px; flex-wrap:wrap; color:var(--ink-3); font-size:13px; line-height:20px; margin-top:16px; }
+.key i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:6px; vertical-align:-1px; }
+.tip { position:absolute; pointer-events:none; background:var(--card); border:1px solid var(--line-strong); box-shadow:0 8px 24px rgba(0,0,0,.10);
+       border-radius:10px; padding:10px 12px; font-size:13px; line-height:20px; white-space:nowrap; opacity:0; transition:opacity 150ms var(--ease); z-index:5; }
+.tip .t { font-weight:500; color:var(--ink); }
+.tip .r { color:var(--ink-2); }
+details.more { margin-top:16px; color:var(--ink-2); font-size:14px; }
+details.more > summary { cursor:pointer; width:max-content; color:var(--ink-2); }
+details.more > summary:hover { color:var(--ink); }
+
+/* ——— liste „unde e de intervenit” ——— */
+.cols { display:grid; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:12px; }
+.rank { list-style:none; margin:0; padding:0; }
+.rank li { display:grid; grid-template-columns:48px minmax(0, 1fr) auto; align-items:center; gap:12px; padding:12px 0; border-top:1px solid var(--line); }
+.rank li:first-child { border-top:0; padding-top:4px; }
+.rank .what { min-width:0; }
+.rank .main { color:var(--ink); font-size:14px; line-height:20px; }
+.rank .sub { color:var(--ink-3); font-size:13px; line-height:18px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.rank .n { text-align:right; font-size:14px; line-height:20px; font-weight:500; }
+.rank .n small { display:block; color:var(--ink-3); font-weight:400; font-size:12px; line-height:16px; }
+.rank .bar { grid-column:2 / 4; height:4px; background:var(--raised); border-radius:2px; overflow:hidden; margin-top:-4px; }
+.rank .bar span { display:block; height:100%; border-radius:2px; }
+.rank .bar .late { background:var(--late-fill); } .rank .bar .early { background:var(--early-fill); } .rank .bar .neutral { background:var(--ink-3); }
+
+/* insigna liniei – semnătura */
+.line { display:inline-grid; place-items:center; min-width:40px; height:28px; padding:0 8px; border-radius:6px; font-weight:600; font-size:14px; line-height:1; text-decoration:none; }
+a.line { transition:box-shadow 150ms var(--ease); }
+a.line:hover { box-shadow:0 0 0 2px var(--page), 0 0 0 4px var(--line-strong); }
+
+/* ——— tabele ——— */
+.scroll { overflow-x:auto; margin:0 -24px; padding:0 24px; }
+table { width:100%; border-collapse:collapse; font-size:14px; line-height:20px; }
+caption { text-align:left; }
+th, td { padding:10px 8px; border-bottom:1px solid var(--line); text-align:left; white-space:nowrap; vertical-align:middle; }
+thead th { color:var(--ink-3); font-weight:400; font-size:13px; padding-top:0; vertical-align:bottom; white-space:normal; min-width:72px; }
+th.num, td.num { text-align:right; }
+tbody th { font-weight:400; }
+th button { appearance:none; border:0; background:none; color:inherit; padding:2px 0; cursor:pointer; text-align:inherit; display:inline-flex; gap:4px; align-items:baseline; }
+th button:hover { color:var(--ink); }
+th[aria-sort] button { color:var(--ink); font-weight:500; }
+tbody tr:hover td, tbody tr:hover th { background:var(--raised); }
+td.muted, .muted { color:var(--ink-3); }
+.cell-wrap { white-space:normal; min-width:200px; }
+td.stop { color:var(--ink-2); max-width:240px; overflow:hidden; text-overflow:ellipsis; }
+td .lo { color:var(--bad); font-weight:500; } td .hi { color:var(--good); font-weight:500; } td .er { color:var(--early); font-weight:500; }
+
+/* ——— încredere și note ——— */
+.verdict { display:flex; gap:16px; align-items:flex-start; }
+.verdict .badge { flex:none; font-weight:500; font-size:14px; line-height:20px; padding:6px 12px; border-radius:8px; background:var(--raised); border:1px solid var(--line); }
+.verdict .badge.scazuta { color:var(--bad); } .verdict .badge.medie { color:var(--early); } .verdict .badge.ridicata { color:var(--good); }
+.checks { list-style:none; margin:16px 0 0; padding:0; }
+.checks li { display:grid; grid-template-columns:12px minmax(0, 1fr); gap:12px; padding:8px 0; color:var(--ink-2); font-size:14px; line-height:20px; border-top:1px solid var(--line); }
+.checks li .dot { margin-top:6px; }
+.trust { margin-top:40px; color:var(--ink-3); font-size:13px; line-height:20px; max-width:84ch; }
+.trust p { margin:0 0 8px; }
+.trust a, .note a { color:var(--ink-2); }
+footer.foot { margin-top:40px; padding-top:16px; border-top:1px solid var(--line); color:var(--ink-3); font-size:12px; line-height:18px; }
+
+[aria-busy="true"] .card, [aria-busy="true"] .stats, [aria-busy="true"] .findings { opacity:.55; transition:opacity 150ms var(--ease); }
+
+@media (max-width: 960px) {
+  .stats { grid-template-columns:repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 600px) {
+  .wrap { padding:0 16px 48px; }
+  .app-head { gap:12px; height:56px; margin-bottom:24px; overflow-x:auto; }
+  .app-head .brand { display:none; }
+  h1 { font-size:24px; }
+  .page-head { align-items:stretch; }
+  .seg { width:100%; overflow-x:auto; } .seg button { flex:1; padding:6px 8px; font-size:13px; }
+  .findings li { font-size:15px; line-height:22px; }
+  .stat { padding:16px; min-height:136px; }
+  .stat .fig { font-size:28px; line-height:32px; }
+  .card { padding:16px; border-radius:12px; }
+  .scroll { margin:0 -16px; padding:0 16px; }
+  .verdict { flex-direction:column; gap:8px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { transition:none !important; }
+}
+@media print {
+  @page { size:A4; margin:14mm 12mm; }
+  :root { --page:#fff; --card:#fff; --raised:#f5f5f5; --ink:#111; --ink-2:#333; --ink-3:#555; --line:#ddd; --line-strong:#bbb; color-scheme:light; }
+  body { font-size:11px; line-height:16px; background:#fff; }
+  .wrap { max-width:none; padding:0; }
+  .app-head nav, .skip, .no-print, .seg, .controls { display:none !important; }
+  .app-head { height:auto; margin-bottom:12px; padding-bottom:8px; }
+  .card, .stat, section.block { break-inside:avoid; }
+  section.block { margin-top:20px; }
+  .stats { grid-template-columns:repeat(4, 1fr); }
+  .stat { min-height:0; padding:10px; }
+  .stat .fig { font-size:20px; line-height:24px; }
+  .findings li { font-size:12px; line-height:18px; padding:6px 0; }
+  .scroll { overflow:visible; margin:0; padding:0; }
+  th, td { padding:4px; }
+  details { display:block; }
+  details > summary { list-style:none; }
+  .print-open > *:not(summary) { display:block !important; }
+}
