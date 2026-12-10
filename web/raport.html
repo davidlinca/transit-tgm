@@ -27,6 +27,21 @@
   .aditp .t { font-size:18px; line-height:24px; font-weight:500; }
   .aditp .sub { color:var(--ink-3); font-size:13px; line-height:20px; margin-top:2px; }
   .ind-name { color:var(--ink); }
+  .dir + .dir { margin-top:16px; }
+  .dir h3 { margin:0; }
+  .dir .seg { margin:12px 0 4px; }
+  .prof { width:100%; height:auto; display:block; margin-top:12px; }
+  .prof .okband { fill:var(--grid); }
+  .prof .hot { fill:var(--late-fill); opacity:.10; }
+  .prof .now { fill:none; stroke:var(--late-fill); stroke-width:2; }
+  .prof .new { fill:none; stroke:var(--good); stroke-width:2; stroke-dasharray:5 4; }
+  .prof .zero { stroke:var(--line-strong); }
+  .prof text { fill:var(--ink-3); font-size:12px; }
+  .prof .pt { fill:transparent; }
+  .prof .pt:hover, .prof .pt:focus { fill:var(--ink); outline:none; }
+  .why { color:var(--ink-3); font-size:13px; line-height:20px; margin:12px 0 0; max-width:80ch; }
+  tr.moved td { color:var(--ink); }
+  td.dl { font-weight:500; }
   .ind-help { color:var(--ink-3); font-size:13px; line-height:18px; margin-top:2px; white-space:normal; max-width:56ch; }
   .ind-base { color:var(--ink-3); font-size:13px; line-height:18px; white-space:normal; }
   #kpiTable td.big { font-size:16px; font-weight:500; }
@@ -98,6 +113,11 @@
         <div class="stats" id="stats"></div>
       </section>
 
+      <section class="block" id="traseu" aria-labelledby="h-route" hidden>
+        <div class="sec-head"><h2 id="h-route">Analiza traseului</h2><span class="note" id="routeNote"></span></div>
+        <div id="routeBox"></div>
+      </section>
+
       <section class="block" aria-labelledby="h-kpi">
         <div class="sec-head"><h2 id="h-kpi">Toți indicatorii</h2><span class="note" id="kpiNote"></span></div>
         <div class="card"><div class="scroll"><table id="kpiTable"></table></div></div>
@@ -129,6 +149,12 @@
           <div class="card"><h3>Ore cu cele mai puține plecări la timp</h3><ol class="rank" id="topHours"></ol></div>
           <div class="card"><h3>Stații cu cele mai mari întârzieri</h3><ol class="rank" id="topStops"></ol></div>
         </div>
+      </section>
+
+      <section class="block" id="oppSec" aria-labelledby="h-opp" hidden>
+        <div class="sec-head"><h2 id="h-opp">Unde ajută primul un orar ajustat</h2><span class="note" id="oppNote"></span></div>
+        <div class="card"><ol class="rank" id="opp"></ol>
+          <p class="why">Orarul propus pune în orar timpul pe care autobuzul îl face de fapt pe fiecare porțiune de traseu, pe intervale orare. Efectul e estimat pe zile pe care propunerea nu le-a văzut. Apasă pe linie pentru analiza traseului.</p></div>
       </section>
 
       <section class="block" aria-labelledby="h-lines">
@@ -230,6 +256,7 @@ async function load() {
       ? await TGM.rpc('rpt_quarterly', { p_year: q.y, p_quarter: q.q })
       : await TGM.rpc('rpt_report', { p_from: q.from, p_to: q.to, p_route: q.route, p_direction: q.direction, p_day_type: q.dayType });
     render(q);
+    loadRoute(q);
   } catch (e) {
     $('error').innerHTML = `<div class="card error" style="margin-top:16px">Raportul nu s-a putut genera: ${esc(e.message)}</div>`;
   } finally {
@@ -468,6 +495,122 @@ function exportCsv() {
 }
 
 // ——— verificarea tehnică de noapte ———
+// ——— analiza traseului și orarul propus ———
+let routeDx = null, routeTok = 0;
+const minOf = (s) => Math.round(s / 60);
+const mins = (d) => d === 0 ? 'la fel' : `${d > 0 ? '+' : '−'}${Math.abs(d)} min`;
+const lineColor = (id, fallback) => routesMeta[id]?.display_color ?? fallback;
+
+async function loadRoute(q) {
+  const tok = ++routeTok;
+  $('traseu').hidden = !q.route;
+  $('oppSec').hidden = !!q.route;
+  try {
+    if (q.route) {
+      $('routeBox').innerHTML = '<div class="card"><p class="muted">Se calculează analiza traseului…</p></div>';
+      const j = await TGM.rpc('route_diagnosis', { p_route: q.route, p_from: q.from, p_to: q.to });
+      if (tok === routeTok) { routeDx = j; renderRoute(q); }
+    } else {
+      $('opp').innerHTML = '<li style="display:block" class="muted">Se calculează…</li>';
+      const j = await TGM.rpc('timetable_opportunities', { p_from: q.from, p_to: q.to, p_limit: 8 });
+      if (tok === routeTok) renderOpp(j);
+    }
+  } catch (e) {
+    if (tok !== routeTok) return;
+    const msg = `Analiza nu s-a putut calcula: ${esc(e.message)}`;
+    if (q.route) $('routeBox').innerHTML = `<div class="card"><p class="muted">${msg}</p></div>`;
+    else $('opp').innerHTML = `<li style="display:block" class="muted">${msg}</li>`;
+  }
+}
+
+function renderOpp(j) {
+  const days = j.days_data;
+  $('oppNote').textContent = `${days} ${days === 1 ? 'zi lucrătoare' : 'zile lucrătoare'} cu date în perioadă`;
+  if (days < 2) { $('opp').innerHTML = '<li style="display:block" class="muted">Avem nevoie de cel puțin 2 zile lucrătoare cu date ca să estimăm efectul unui orar nou.</li>'; return; }
+  if (!j.items.length) { $('opp').innerHTML = '<li style="display:block" class="muted">În perioada aleasă, nicio linie nu ar câștiga vizibil dintr-un orar ajustat.</li>'; return; }
+  $('opp').innerHTML = j.items.map((x) => `<li>
+      ${lineBadge(x.name, lineColor(x.route_id, x.color), `?linie=${encodeURIComponent(x.route_id)}#traseu`)}
+      <div class="what"><div class="main">Spre ${esc(x.headsign)}, ${esc(x.label)}: ${pct0(x.pct_now)} → ${pct0(x.pct_new)} la timp</div>
+        <div class="sub">${x.delta_end_min ? `cursa cu ${Math.abs(x.delta_end_min)} min mai ${x.delta_end_min > 0 ? 'lungă' : 'scurtă'} în orar` : 'cursa la fel de lungă în orar'} · ${int(x.per_day)} plecări pe zi</div></div>
+      <div class="n">+${int(x.gain_day)}<div class="sub" style="font-weight:400">la timp pe zi</div></div></li>`).join('');
+}
+
+function renderRoute(q) {
+  const j = routeDx;
+  $('routeNote').textContent = `zile lucrătoare cu date: ${j.days_data} · varianta principală de traseu a fiecărui sens`;
+  if (!j.days_data || !j.directions.length) {
+    $('routeBox').innerHTML = '<div class="card"><p class="muted">Nu avem treceri în zile lucrătoare pentru această linie în perioada aleasă.</p></div>';
+    return;
+  }
+  $('routeBox').innerHTML = j.directions.map((d, i) => `<div class="card dir" id="dir${i}"></div>`).join('') +
+    `<p class="why"><strong>Ce nu propunem încă: alt traseu pe străzi.</strong> Din GPS vedem unde pierde autobuzul timp, dar nu și câți călători urcă și coboară în fiecare stație. O scurtătură care ocolește o stație aglomerată ar face mai mult rău decât bine. Cu validările de bilete pe stații de la Transport Local putem compara și variante de traseu. Pe porțiunile unde se pierde mult timp, soluția de durată e prioritatea pentru autobuz (bandă dedicată, semafor, stație mutată), nu doar mai mult timp în orar.</p>
+     <p class="why">Orarul propus se aplică doar după ce se confirmă pe cel puțin 2–4 săptămâni de date și cu dispeceratul. Plecarea din capăt rămâne la aceeași oră, deci frecvența nu se schimbă.</p>`;
+  j.directions.forEach((d, i) => renderDir(d, i, null));
+}
+
+function renderDir(d, i, bandKey) {
+  const box = $('dir' + i);
+  const usable = d.bands.filter((b) => b.n >= 60);
+  if (!usable.length) { box.innerHTML = `<h3>Spre ${esc(d.headsign)}</h3><p class="muted">Prea puține plecări văzute ca să tragem concluzii.</p>`; return; }
+  const b = usable.find((x) => x.band === bandKey) || usable.reduce((a, x) => (x.n - x.ok_now > a.n - a.ok_now ? x : a));
+  const st = b.stops, cv = routeDx.days_data >= 2, okNew = cv ? b.ok_cv : b.ok_new;
+  const segs = st.slice(0, -1).map((s, k) => ({ a: s, b: st[k + 1], g: s.seg_gain_s, n: s.seg_n })).filter((x) => x.n >= 8 && x.g != null);
+  const lost = segs.filter((x) => x.g > 0).reduce((t, x) => t + x.g, 0);
+  const hot = segs.filter((x) => x.g >= 45).sort((x, y) => y.g - x.g).slice(0, 2);
+  const fast = segs.filter((x) => x.g <= -45).sort((x, y) => x.g - y.g)[0];
+  const durNow = minOf(b.dur_now_s), durNew = durNow + b.delta_end_min;
+  // Ce fel de problemă e: orarul nerealist se repară din orar; plecarea târzie din capăt și mersul neregulat, nu.
+  const helps = okNew - b.ok_now >= 0.02 * b.n;
+  const first = st[0], startLate = first.n >= 8 && first.med_s > routeDx.late_s;
+  const items = [
+    `<li><span class="dot ${b.ok_now / b.n < 0.6 ? 'bad' : 'info'}" aria-hidden="true"></span><span><strong>Acum ${pct0(100 * b.ok_now / b.n)} din plecări sunt la timp</strong> (${int(b.n)} plecări văzute). ${helps
+      ? `Cu orarul propus: <strong>circa ${pct0(100 * okNew / b.n)}</strong>${cv ? ', estimat pe zile pe care propunerea nu le-a văzut' : ' – estimare optimistă, avem o singură zi de date'}.`
+      : `Alți timpi între stații <strong>nu ar ajuta vizibil</strong> (estimat: ${pct0(100 * okNew / b.n)}). Cauza nu e orarul, ci ${startLate ? 'plecarea târzie din capăt' : 'mersul neregulat: unele autobuze întârzie, altele pleacă înainte de oră'}.`}</span></li>`,
+  ];
+  if (startLate) items.push(`<li><span class="dot bad" aria-hidden="true"></span><span>Autobuzul pleacă deja cu întârziere din <strong>${esc(first.name)}</strong> (tipic ${delay(first.med_s)}), din cauza cursei de dinainte. Ajută mai mult timp de pauză la capăt sau un autobuz în plus în acest interval.</span></li>`);
+  else if (!helps) items.push(`<li><span class="dot early" aria-hidden="true"></span><span>Ajută regularizarea: plecări ținute la ora din orar în 2–3 stații de control și urmărirea de către dispecerat a autobuzelor care pleacă înainte de oră.</span></li>`);
+  if (hot.length) items.push(`<li><span class="dot bad" aria-hidden="true"></span><span>Timpul se pierde mai ales ${hot.map((x) => `între <strong>${esc(x.a.name)}</strong> și <strong>${esc(x.b.name)}</strong> (tipic ${delay(x.g)})`).join(', apoi ')}${lost > 0 ? `: ${pct0(100 * hot.reduce((t, x) => t + x.g, 0) / lost)} din întârzierea adunată pe traseu` : ''}.</span></li>`);
+  if (fast) items.push(`<li><span class="dot early" aria-hidden="true"></span><span>Între <strong>${esc(fast.a.name)}</strong> și <strong>${esc(fast.b.name)}</strong> autobuzul ajunge tipic cu ${delay(-fast.g).replace('+', '')} mai repede decât scrie în orar. Acolo orarul are timp în plus și de aici vin plecările înainte de oră.</span></li>`);
+  if (helps) items.push(`<li><span class="dot info" aria-hidden="true"></span><span>${b.delta_end_min === 0 ? `Durata cursei în orar rămâne ${durNow} min; se mută doar timpii dintre stații.` : `Cursa ar avea ${durNew} min în orar în loc de ${durNow}. ${b.delta_end_min > 0 ? 'De verificat cu dispeceratul dacă ajung autobuzele pentru aceeași frecvență.' : 'Minutele câștigate merg în pauza de la capăt.'}`}</span></li>`);
+  box.innerHTML = `<h3>Spre ${esc(d.headsign)}</h3>
+    <div class="note">${int(d.trips_pattern)} din ${int(d.trips_all)} curse pe zi merg pe varianta analizată · ${st.length} stații · ${durNow} min în orar</div>
+    <div class="seg" role="group" aria-label="Intervalul orar, după ora de plecare din capăt">${usable.map((x) => `<button type="button" data-band="${x.band}" aria-pressed="${x.band === b.band}">${esc(x.label)}</button>`).join('')}</div>
+    <ul class="findings">${items.join('')}</ul>
+    ${profileSvg(st, hot, helps)}
+    <div class="key"><span><i style="background:var(--late-fill)"></i>întârzierea tipică acum, stație cu stație</span>${helps ? '<span><i style="background:var(--good)"></i>cu orarul propus</span>' : ''}<span><i style="background:var(--grid);outline:1px solid var(--line)"></i>zona în care plecarea e la timp</span>${hot.length ? '<span><i style="background:var(--late-fill);opacity:.25"></i>unde se pierde timpul</span>' : ''}</div>
+    <details class="more"><summary>${helps ? 'Orarul propus, stație cu stație' : 'Orarul calculat, stație cu stație – nu îl recomandăm pentru acest interval'}</summary><div class="scroll"><table>
+      <caption class="sr">Orarul propus pentru ${esc(b.label)}, spre ${esc(d.headsign)}</caption>
+      <thead><tr><th scope="col">Stația</th><th scope="col" class="num">În orar acum, de la capăt</th><th scope="col" class="num">Propus</th><th scope="col" class="num">Diferență</th><th scope="col" class="num">Întârziere tipică acum</th><th scope="col" class="num">La timp acum</th><th scope="col" class="num">Cu orarul propus</th></tr></thead>
+      <tbody>${st.map((s, k) => `<tr class="${k && s.delta_min !== st[k - 1].delta_min ? 'moved' : ''}"><th scope="row">${esc(s.name ?? s.stop_id)}</th>
+        <td class="num">${minOf(s.off_s)} min</td><td class="num">${minOf(s.off_s) + s.delta_min} min</td>
+        <td class="num dl">${s.delta_min ? mins(s.delta_min) : '<span class="muted">–</span>'}</td>
+        <td class="num">${s.n ? delay(s.med_s) : '<span class="muted">–</span>'}</td>
+        <td class="num">${s.n ? pct0(100 * s.ok_now / s.n) : '–'}</td>
+        <td class="num">${s.n ? pct0(100 * (cv ? s.ok_cv : s.ok_new) / s.n) : '–'}</td></tr>`).join('')}</tbody></table></div></details>`;
+  box.querySelectorAll('.seg button').forEach((btn) => { btn.onclick = () => renderDir(d, i, btn.dataset.band); });
+}
+
+function profileSvg(st, hot, helps) {
+  const W = Math.max(320, ($('routeBox').clientWidth || 800) - 48), H = 220, L = 52, R = 12, T = 10, B = 26;
+  const pts = st.map((s, k) => ({ k, s, now: s.n ? s.med_s : null, nw: s.n ? s.med_s - s.delta_min * 60 : null }));
+  const vals = pts.flatMap((p) => (p.now == null ? [] : [p.now, p.nw])).concat([-routeDx.early_s, routeDx.late_s]);
+  const y0 = Math.floor(Math.min(...vals) / 60) * 60, y1 = Math.ceil(Math.max(...vals) / 60) * 60;
+  const x = (k) => L + (W - L - R) * (st.length > 1 ? k / (st.length - 1) : 0.5);
+  const y = (v) => T + (H - T - B) * (y1 - v) / ((y1 - y0) || 60);
+  const path = (key) => { let d = '', pen = false; pts.forEach((p) => { if (p[key] == null) { pen = false; return; } d += `${pen ? 'L' : 'M'}${x(p.k).toFixed(1)},${y(p[key]).toFixed(1)}`; pen = true; }); return d; };
+  const span = y1 - y0, step = span > 1200 ? 300 : span > 480 ? 120 : 60, ticks = [];
+  for (let v = Math.ceil(y0 / step) * step; v <= y1; v += step) ticks.push(v);
+  return `<svg class="prof" viewBox="0 0 ${W} ${H}" role="img" aria-label="Întârzierea tipică pe stații, acum și cu orarul propus; detaliile sunt în tabelul de dedesubt">
+    <rect class="okband" x="${L}" y="${y(routeDx.late_s)}" width="${W - L - R}" height="${y(-routeDx.early_s) - y(routeDx.late_s)}"/>
+    ${hot.map((h) => `<rect class="hot" x="${x(h.a.pos - 1)}" y="${T}" width="${x(h.b.pos - 1) - x(h.a.pos - 1)}" height="${H - T - B}"/>`).join('')}
+    ${ticks.map((v) => `<text x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${v === 0 ? '0' : `${v > 0 ? '+' : '−'}${Math.abs(v / 60)} min`}</text>`).join('')}
+    <line class="zero" x1="${L}" x2="${W - R}" y1="${y(0)}" y2="${y(0)}"/>
+    <path class="now" d="${path('now')}"/>${helps ? `<path class="new" d="${path('nw')}"/>` : ''}
+    ${pts.filter((p) => p.now != null).map((p) => `<circle class="pt" cx="${x(p.k).toFixed(1)}" cy="${y(p.now).toFixed(1)}" r="4" tabindex="0"><title>${esc(p.s.name ?? '')}: acum ${delay(p.now)}${helps ? `, cu orarul propus ${delay(p.nw)}` : ''}</title></circle>`).join('')}
+    <text x="${L}" y="${H - 6}">${esc(st[0].name ?? '')}</text><text x="${W - R}" y="${H - 6}" text-anchor="end">${esc(st[st.length - 1].name ?? '')}</text>
+  </svg>`;
+}
+
 async function loadTech() {
   const t = $('tech');
   try {

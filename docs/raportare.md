@@ -59,6 +59,8 @@ Din 10 dec, fiecare indicator are și o denumire și o explicație pentru person
 | `rpt_glossary()` | Denumirile și explicațiile pentru personal + pragurile + prima / ultima zi cu date |
 | `punctuality_overview(azi \| ieri \| 7zile)` | Rezumatul perioadei, reperul de comparație valid (sau motivul pentru care lipsește), zilele cu date |
 | `punctuality_lines(p_from, p_to, p_until?)` | Pe linii, cu cursele programate până la ora dată (pentru „Azi”) |
+| `route_diagnosis(p_route, p_from?, p_to?)` | Analiza traseului unei linii: pe sens, interval orar și stație – întârzierea tipică, pierderea pe porțiuni, orarul propus, efectul estimat (zile lucrătoare, cel mult 6 săptămâni) |
+| `timetable_opportunities(p_from?, p_to?, p_limit?)` | Unde ajută primul un orar ajustat, după plecările la timp câștigate pe zi |
 
 ## Verificat (9 dec)
 
@@ -84,6 +86,18 @@ Ambele pagini folosesc același sistem vizual (`web/statistici.css`, `web/statis
 
 - **Punctualitate** (`/punctualitate`, `?perioada=ieri|7zile`): constatări pe puncte, fiecare cu cifra și reperul ei (ansamblu, ultima oră încheiată, intervalul cel mai greu, plecările înainte de orar și liniile care le fac, linia cu cele mai multe abateri, date parțiale); 4 cifre cu reper; graficul pe ore cu întârzierile în sus și plecările înainte de orar în jos (ora în curs mai deschisă, accesibil de la tastatură, cu tabel); două liste de acțiune (întârzie / pleacă înainte de orar, ordonate după numărul de plecări afectate); tabelul tuturor liniilor; se reîmprospătează singură la 5 minute pentru „Azi”. Numărul liniei duce la raportul ei.
 - **Raport** (`/raport`, filtrele în adresă: `?linie=44`, `?perioada=trimestru&t=2026-4`, `?de=…&pana=…`, `&zile=lucru`): pe scurt; 4 cifre; toți indicatorii cu explicația și denumirea oficială; cât de sigure sunt cifrele; pe luni; pe ore; unde e de intervenit; toate liniile; metodologia și verificarea tehnică pliate. Tipărirea deschide metodologia.
+
+## Analiza traseului și orarul propus (10 dec, după-amiază)
+
+Pentru o linie (`/raport?linie=ID`), pe fiecare sens (varianta principală de traseu) și pe interval orar după ora de plecare din capăt (până la 07, 07–09, 09–14, 14–18, după 18):
+- **unde se pierde timpul:** cât adaugă tipic autobuzul la întârziere pe fiecare porțiune stație → stație; primele două porțiuni și cât din întârzierea adunată pe traseu reprezintă;
+- **orarul propus:** orele de acum + ce se adaugă tipic până la fiecare stație, rotunjit la minut. Plecarea din capăt rămâne la aceeași oră (aceeași frecvență), o porțiune nu scade sub 30 s, o porțiune cu sub 8 observații nu se schimbă;
+- **efectul, estimat onest:** pentru fiecare zi, orarul se calculează din celelalte zile și se verifică pe ea. Dacă alți timpi nu ajută (≥ 2% plecări în plus la timp), pagina nu recomandă schimbarea și numește cauza: **plecarea târzie din capăt** (întârzierea tipică la prima stație peste pragul de la timp → mai multă pauză la capăt sau un autobuz în plus) sau **mersul neregulat** (unele întârzie, altele pleacă înainte → stații de control și dispecerizare);
+- fără linie aleasă, **„Unde ajută primul un orar ajustat”**: liniile, sensurile și intervalele unde un orar ajustat ar aduce cele mai multe plecări la timp pe zi.
+
+Ce nu propunem: alt traseu pe străzi. Din GPS vedem unde se pierde timpul, nu câți călători urcă și coboară; pentru variante de traseu trebuie validările pe stații de la Transport Local. Pe porțiunile cu pierderi mari, soluția de durată e prioritatea pentru autobuz (bandă, semafor, stație mutată).
+
+Primele rezultate (8–10 dec, 3 zile lucrătoare): linia 23 spre Spitalul Județean, 09–14: 61% → 81% la timp (+33 plecări la timp pe zi, cursa +2 min în orar); linia 5 spre Sângeorgiu de Mureș, 09–14: 58% → 71%. Linia 44: orarul nu e problema, ci mersul neregulat. Cifrele se confirmă pe 2–4 săptămâni înainte de orice discuție cu Transport Local.
 
 ## Corecturi (10 dec)
 
@@ -116,5 +130,5 @@ Ambele pagini folosesc același sistem vizual (`web/statistici.css`, `web/statis
 
 ## Fișiere
 
-`supabase/migrations/20261209200000` … `20261209200800`, `20261209210000_punctuality_overview`, `20261210120000_stats_plain_language`, `20261210123000_stats_excluded_days_report_v3`, `20261210124500_quality_check_in_service`, `20261210125000_punctuality_lines` – aplicate deja pe proiect, în această ordine.
+`supabase/migrations/20261209200000` … `20261209200800`, `20261209210000_punctuality_overview`, `20261210120000_stats_plain_language`, `20261210123000_stats_excluded_days_report_v3`, `20261210124500_quality_check_in_service`, `20261210125000_punctuality_lines`, `20261210140000_route_diagnosis` – aplicate deja pe proiect, în această ordine.
 `web/statistici.css`, `web/statistici.js`, `web/punctualitate.html`, `web/raport.html`.

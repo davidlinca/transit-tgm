@@ -112,7 +112,7 @@ h3 { font-size:14px; line-height:20px; font-weight:500; margin:0 0 8px; color:va
 .tip .t { font-weight:500; color:var(--ink); }
 .tip .r { color:var(--ink-2); }
 details.more { margin-top:16px; color:var(--ink-2); font-size:14px; }
-details.more > summary { cursor:pointer; width:max-content; color:var(--ink-2); }
+details.more > summary { cursor:pointer; width:max-content; max-width:100%; color:var(--ink-2); }
 details.more > summary:hover { color:var(--ink); }
 
 /* ——— liste „unde e de intervenit” ——— */
