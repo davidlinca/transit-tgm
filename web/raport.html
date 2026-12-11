@@ -60,10 +60,11 @@
   <header class="app-head">
     <a class="brand" href="/">Transit TGM</a>
     <nav aria-label="Pagini">
-      <a href="/">Harta</a>
+      <a href="/panou">Panou</a>
       <a href="/punctualitate">Punctualitate</a>
       <a href="/raport" aria-current="page">Raport</a>
       <a href="/viteza">Km și viteză</a>
+      <a href="/">Harta</a>
     </nav>
   </header>
 
@@ -513,7 +514,13 @@ async function loadRoute(q) {
       if (tok === routeTok) { routeDx = j; renderRoute(q); }
     } else {
       $('opp').innerHTML = '<li style="display:block" class="muted">Se calculează…</li>';
-      const j = await TGM.rpc('timetable_opportunities', { p_from: q.from, p_to: q.to, p_limit: 8 });
+      // pe perioade lungi, calculul pe loc depășește limita de timp; atunci arătăm calculul de noapte (ultimele 14 zile)
+      let j;
+      try { j = await TGM.rpc('timetable_opportunities', { p_from: q.from, p_to: q.to, p_limit: 8 }); }
+      catch (e) {
+        j = await TGM.rpc('timetable_opportunities_cached', { p_to: q.to, p_limit: 8 });
+        if (!j) throw e;
+      }
       if (tok === routeTok) renderOpp(j);
     }
   } catch (e) {
@@ -526,7 +533,9 @@ async function loadRoute(q) {
 
 function renderOpp(j) {
   const days = j.days_data;
-  $('oppNote').textContent = `${days} ${days === 1 ? 'zi lucrătoare' : 'zile lucrătoare'} cu date în perioadă`;
+  $('oppNote').textContent = j.cached
+    ? `${days} ${days === 1 ? 'zi lucrătoare' : 'zile lucrătoare'} cu date în cele ${j.window_days} zile până la ${dayLabel(j.to)} · calculat noaptea; perioada aleasă e prea lungă pentru un calcul pe loc`
+    : `${days} ${days === 1 ? 'zi lucrătoare' : 'zile lucrătoare'} cu date în perioadă`;
   if (days < 2) { $('opp').innerHTML = '<li style="display:block" class="muted">Avem nevoie de cel puțin 2 zile lucrătoare cu date ca să estimăm efectul unui orar nou.</li>'; return; }
   if (!j.items.length) { $('opp').innerHTML = '<li style="display:block" class="muted">În perioada aleasă, nicio linie nu ar câștiga vizibil dintr-un orar ajustat.</li>'; return; }
   $('opp').innerHTML = j.items.map((x) => `<li>

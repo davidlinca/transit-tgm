@@ -1,0 +1,909 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Panou – Transit TGM</title>
+<meta name="description" content="Pe o singură pagină: cum a mers transportul, ce e de făcut și cine face, de ce întârzie autobuzele, coridorul central, costurile estimate și starea datelor." />
+<meta name="robots" content="noindex, nofollow" />
+<meta name="theme-color" content="#fafafa" media="(prefers-color-scheme: light)" />
+<meta name="theme-color" content="#141415" media="(prefers-color-scheme: dark)" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600&display=swap" />
+<link rel="stylesheet" href="/statistici.css" />
+<style>
+  /* cele două cauze ale întârzierii: categoriile 1 și 2 din paleta validată (perechea trece verificarea pentru daltonism) */
+  :root { --c-start:#257de0; --c-route:#f47230; }
+  @media (prefers-color-scheme: dark) { :root { --c-start:#338ced; --c-route:#e76624; } }
+
+  .stats.six { grid-template-columns:repeat(3, minmax(0, 1fr)); }
+  .stat .top { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; }
+  .spark { flex:none; display:block; margin-top:2px; overflow:visible; }
+  .spark path { fill:none; stroke:var(--ink-3); stroke-width:1.5; stroke-linejoin:round; stroke-linecap:round; }
+  .spark circle { fill:var(--ink-3); }
+  .spark circle.last { fill:var(--ink); }
+
+  /* ——— plan de acțiune ——— */
+  .actions { list-style:none; margin:0; padding:0; display:grid; gap:12px; }
+  .act { display:grid; grid-template-columns:28px minmax(0, 1fr) 200px; column-gap:16px; background:var(--card); border:1px solid var(--line); border-radius:14px; padding:20px 24px; }
+  .act > .n { grid-row:1 / span 6; width:28px; height:28px; border-radius:50%; background:var(--raised); border:1px solid var(--line); display:grid; place-items:center; font-weight:600; font-size:13px; color:var(--ink-2); }
+  .act .who { grid-column:2; display:flex; gap:6px 8px; align-items:center; flex-wrap:wrap; color:var(--ink-3); font-size:13px; line-height:20px; }
+  .act .owner { font-weight:500; color:var(--ink); background:var(--raised); border:1px solid var(--line); border-radius:6px; padding:1px 8px; }
+  .act h3 { grid-column:2; font-size:17px; line-height:24px; margin:6px 0 0; font-weight:500; }
+  .act .why { grid-column:2; color:var(--ink-2); font-size:14px; line-height:22px; margin:6px 0 0; max-width:78ch; }
+  .act ul { grid-column:2; margin:8px 0 0; padding-left:18px; list-style:disc; color:var(--ink-2); font-size:14px; line-height:22px; max-width:78ch; }
+  .act li + li { margin-top:4px; }
+  .act .go { grid-column:2; font-size:14px; line-height:20px; margin-top:10px; color:var(--ink-2); }
+  .act .impact { grid-column:3; grid-row:1 / span 6; text-align:right; align-self:start; }
+  .act .impact .v { font-size:28px; line-height:32px; font-weight:500; letter-spacing:-.01em; font-variant-numeric:proportional-nums; }
+  .act .impact .u { color:var(--ink-2); font-size:13px; line-height:18px; margin-top:2px; }
+  .act .impact .s { color:var(--ink-3); font-size:12px; line-height:16px; margin-top:4px; }
+  .act b { color:var(--ink); font-weight:500; }
+
+  /* ——— cauzele întârzierilor ——— */
+  .lead { font-size:16px; line-height:24px; color:var(--ink-2); margin:0; max-width:84ch; }
+  .lead b { color:var(--ink); font-weight:500; }
+  .causes { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:12px; margin:20px 0 32px; }
+  .cause { border:1px solid var(--line); border-radius:12px; padding:16px; display:grid; grid-template-columns:12px minmax(0, 1fr); gap:4px 12px; }
+  .cause .sw { width:12px; height:12px; border-radius:3px; margin-top:6px; }
+  .cause .t { font-weight:500; font-size:15px; line-height:22px; }
+  .cause .big { grid-column:2; font-size:24px; line-height:30px; font-weight:500; font-variant-numeric:proportional-nums; }
+  .cause .big small { font-size:14px; font-weight:400; color:var(--ink-3); margin-left:6px; }
+  .cause p { grid-column:2; margin:2px 0 0; color:var(--ink-2); font-size:14px; line-height:21px; }
+  .rows { display:grid; gap:10px; }
+  .crow { display:grid; grid-template-columns:150px minmax(0, 1fr) 210px; gap:12px; align-items:center; }
+  .crow .lab { font-size:14px; line-height:20px; color:var(--ink-2); }
+  .crow .lab b { color:var(--ink); font-weight:500; }
+  .crow .lab small, .crow .val small { display:block; color:var(--ink-3); font-size:12px; line-height:16px; }
+  .crow .track { height:20px; background:var(--raised); border-radius:4px; display:flex; gap:2px; overflow:hidden; }
+  .crow .track span { display:block; height:100%; }
+  .crow .track span:last-child { border-radius:0 4px 4px 0; }
+  .crow .val { font-size:13px; line-height:18px; color:var(--ink-3); }
+  .crow .val b { color:var(--ink); font-weight:500; font-size:14px; }
+  .crow.total { padding-top:10px; border-top:1px solid var(--line); }
+  .bars rect.bar { fill:var(--ok-fill); }
+  .bars rect.bar.low { fill:var(--late-fill); }
+  .chart .val.low { fill:var(--bad); }
+  .lever { white-space:nowrap; }
+  table.collapsed tbody tr:nth-child(n+11) { display:none; }
+  .more-rows { margin-top:12px; }
+
+  /* ——— coridorul central ——— */
+  .cdirs { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:32px; margin-top:24px; }
+  .cdir h3 { font-size:15px; line-height:22px; margin:0; }
+  .cdir .note { margin:2px 0 14px; }
+  .trow { display:grid; grid-template-columns:96px minmax(0, 1fr) 96px; gap:10px; align-items:center; margin:6px 0; }
+  .trow .lab { font-size:13px; color:var(--ink-2); }
+  .trow .track { height:16px; display:flex; gap:2px; }
+  .trow .free { background:var(--ok-fill); border-radius:4px 0 0 4px; }
+  .trow .extra { background:var(--late-fill); border-radius:0 4px 4px 0; }
+  .trow .free:last-child { border-radius:4px; }
+  .trow .val { font-size:13px; text-align:right; white-space:nowrap; }
+  .trow .val b { font-weight:500; }
+  .trow .val span { color:var(--ink-3); }
+  .cdir .lost { margin:12px 0 0; font-size:14px; color:var(--ink-2); }
+  .cdir .lost b { color:var(--ink); font-weight:500; }
+  .sum { margin:24px 0 0; padding-top:16px; border-top:1px solid var(--line); font-size:15px; line-height:23px; color:var(--ink-2); max-width:90ch; }
+  .sum b { color:var(--ink); font-weight:500; }
+
+  /* ——— bani ——— */
+  .money { display:grid; grid-template-columns:minmax(220px, 280px) minmax(0, 1fr); gap:32px; align-items:start; }
+  .fld { display:block; margin-bottom:18px; }
+  .fld > span { display:block; font-size:14px; font-weight:500; margin-bottom:6px; }
+  .fld .inp { display:flex; align-items:center; gap:8px; }
+  .fld input { width:120px; background:var(--card); border:1px solid var(--line-strong); border-radius:8px; padding:7px 10px; font-size:15px; line-height:20px; font-variant-numeric:tabular-nums; }
+  .fld input:focus-visible { outline:2px solid var(--focus); outline-offset:1px; }
+  .fld small { display:block; color:var(--ink-3); font-size:12px; line-height:17px; margin-top:6px; }
+  .btn { appearance:none; border:1px solid var(--line-strong); background:var(--card); border-radius:8px; padding:6px 12px; font-size:14px; line-height:20px; cursor:pointer; color:var(--ink-2); }
+  .btn:hover { color:var(--ink); background:var(--raised); }
+  #moneyTable td.what { white-space:normal; min-width:220px; }
+  #moneyTable td.what small { display:block; color:var(--ink-3); font-size:12px; line-height:17px; margin-top:2px; }
+  #moneyTable td.sub, #moneyTable th.sub { padding-left:24px; }
+
+  /* ——— zile, schimbări, date ——— */
+  .chg-cols { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:24px; margin-top:8px; }
+  .chglist { list-style:none; margin:0; padding:0; }
+  .chglist li { display:grid; grid-template-columns:48px minmax(0, 1fr) auto; gap:12px; align-items:center; padding:8px 0; border-top:1px solid var(--line); font-size:14px; }
+  .chglist li:first-child { border-top:0; }
+  .chglist .sub { color:var(--ink-3); font-size:13px; }
+  tr.excluded td, tr.excluded th { color:var(--ink-3); }
+  .method dl { margin:0; display:grid; grid-template-columns:minmax(160px, 230px) minmax(0, 1fr); gap:12px 24px; font-size:14px; line-height:22px; }
+  .method dt { color:var(--ink); font-weight:500; }
+  .method dd { margin:0; color:var(--ink-2); }
+
+  @media (max-width: 960px) {
+    .stats.six { grid-template-columns:repeat(2, minmax(0, 1fr)); }
+    .cdirs { grid-template-columns:minmax(0, 1fr); gap:24px; }
+    .money { grid-template-columns:minmax(0, 1fr); gap:8px; }
+  }
+  @media (max-width: 760px) {
+    .act { grid-template-columns:28px minmax(0, 1fr); padding:16px; }
+    .act .impact { grid-column:2; grid-row:auto; text-align:left; margin-top:12px; display:flex; flex-wrap:wrap; align-items:baseline; gap:0 8px; }
+    .act .impact .v { font-size:24px; line-height:28px; }
+    .act .impact .s { flex-basis:100%; }
+    .causes, .chg-cols { grid-template-columns:minmax(0, 1fr); }
+    .crow { grid-template-columns:minmax(0, 1fr); gap:4px; }
+    .crow .lab { display:flex; justify-content:space-between; gap:8px; }
+  }
+  @media (max-width: 600px) {
+    .spark { width:84px; }
+    .stat .top { flex-direction:column; gap:4px; }
+    .method dl { grid-template-columns:1fr; gap:4px; }
+    .method dd { margin-bottom:12px; }
+    .trow { grid-template-columns:76px minmax(0, 1fr) 84px; }
+  }
+  @media print {
+    .stats.six { grid-template-columns:repeat(3, 1fr); }
+    .act { padding:10px 12px; break-inside:avoid; }
+    .act .impact .v { font-size:18px; line-height:22px; }
+    .money { grid-template-columns:200px 1fr; }
+    .fld input { border:0; padding:0; width:auto; }
+    .btn { display:none; }
+  }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Sari la conținut</a>
+<div class="wrap">
+  <header class="app-head">
+    <a class="brand" href="/">Transit TGM</a>
+    <nav aria-label="Pagini">
+      <a href="/panou" aria-current="page">Panou</a>
+      <a href="/punctualitate">Punctualitate</a>
+      <a href="/raport">Raport</a>
+      <a href="/viteza">Km și viteză</a>
+      <a href="/">Harta</a>
+    </nav>
+  </header>
+
+  <main id="main" aria-busy="true">
+    <div class="page-head">
+      <div>
+        <h1>Panou</h1>
+        <div class="meta" id="meta" aria-live="polite">Se încarcă</div>
+      </div>
+      <div class="seg" role="group" aria-label="Perioada">
+        <button type="button" data-p="ieri" aria-pressed="false">Ieri</button>
+        <button type="button" data-p="7zile" aria-pressed="true">Ultimele 7 zile</button>
+        <button type="button" data-p="30zile" aria-pressed="false">Ultimele 30 de zile</button>
+      </div>
+    </div>
+    <div id="error"></div>
+
+    <section class="block" aria-labelledby="h-brief" style="margin-top:24px">
+      <h2 id="h-brief" class="sr">Pe scurt</h2>
+      <div class="card"><ul class="findings" id="findings"></ul></div>
+    </section>
+
+    <section class="block" aria-labelledby="h-stats" style="margin-top:12px">
+      <div class="sec-head"><h2 id="h-stats" class="sr">Cifrele principale</h2></div>
+      <div class="stats six" id="stats"></div>
+      <p class="note" id="statsNote" style="margin:8px 0 0"></p>
+    </section>
+
+    <section class="block" aria-labelledby="h-act">
+      <div class="sec-head"><h2 id="h-act">Ce e de făcut</h2><span class="note">întâi ce nu costă nimic; la fiecare, cine se ocupă și ce câștigă</span></div>
+      <ol class="actions" id="actions"></ol>
+    </section>
+
+    <section class="block" aria-labelledby="h-why" id="cauze">
+      <div class="sec-head"><h2 id="h-why">De ce întârzie autobuzele</h2><span class="note" id="whyNote"></span></div>
+      <div class="card">
+        <p class="lead" id="whyLead"></p>
+        <div class="causes" id="causes"></div>
+        <h3>Pe intervale orare</h3>
+        <p class="note" style="margin:0 0 12px">bara întreagă = toate cursele din interval; partea colorată = cele care ajung târziu, după cauză</p>
+        <div class="rows" id="causeRows" role="list"></div>
+        <div class="key" id="causeKey"></div>
+        <h3 style="margin-top:40px">Timp rămas pentru pauze la capete, pe ore</h3>
+        <p class="note" style="margin:0 0 12px;max-width:84ch">Din timpul autobuzelor care fac curse în ora respectivă, cât rămâne după ce parcurg traseul la viteza reală. Aproape de zero, autobuzul pleacă înapoi imediat ce ajunge, iar întârzierea trece din cursă în cursă.</p>
+        <figure class="chart" id="bufferChart"></figure>
+        <div class="key" id="bufferKey"></div>
+        <details class="more"><summary>Vezi orele ca tabel</summary><div class="scroll"><table id="bufferTable"></table></div></details>
+      </div>
+      <div class="card" style="margin-top:12px">
+        <h3>Pe linii</h3>
+        <p class="note" style="margin:0 0 8px">apasă pe un cap de coloană ca să ordonezi; pe numărul liniei, pentru analiza traseului ei</p>
+        <div class="scroll"><table id="delayLines"></table></div>
+        <button type="button" class="btn more-rows no-print" id="linesMore" aria-controls="delayLines" hidden></button>
+      </div>
+    </section>
+
+    <section class="block" aria-labelledby="h-cor" id="coridor">
+      <div class="sec-head"><h2 id="h-cor">Coridorul central</h2><span class="note" id="corNote"></span></div>
+      <div class="card" id="corridor"></div>
+    </section>
+
+    <section class="block" aria-labelledby="h-money" id="bani">
+      <div class="sec-head"><h2 id="h-money">Bani (estimare)</h2><span class="note">ca să vedeți unde merită efortul; nu sunt sume de facturat</span></div>
+      <div class="card money">
+        <div>
+          <label class="fld"><span>Cost pe km</span>
+            <span class="inp"><input id="costKm" type="text" inputmode="decimal" autocomplete="off" aria-describedby="costKmSrc" /> lei</span>
+            <small id="costKmSrc"></small></label>
+          <label class="fld"><span>Cost pe oră-autobuz</span>
+            <span class="inp"><input id="costHour" type="text" inputmode="decimal" autocomplete="off" aria-describedby="costHourSrc" /> lei</span>
+            <small id="costHourSrc"></small></label>
+          <button type="button" class="btn" id="costReset" hidden>Revino la valorile implicite</button>
+        </div>
+        <div>
+          <div class="scroll"><table id="moneyTable"></table></div>
+          <p class="note" id="moneyNote" style="margin:12px 0 0;max-width:84ch"></p>
+        </div>
+      </div>
+    </section>
+
+    <section class="block" aria-labelledby="h-days" id="zile">
+      <div class="sec-head"><h2 id="h-days">Pe zile</h2><span class="note" id="daysNote"></span></div>
+      <div class="card">
+        <div class="scroll"><table id="daysTable"></table></div>
+        <h3 style="margin-top:32px">Ce s-a schimbat pe linii</h3>
+        <div id="changes"></div>
+      </div>
+    </section>
+
+    <section class="block" aria-labelledby="h-data" id="date">
+      <div class="sec-head"><h2 id="h-data">Starea datelor</h2><span class="note">de unde vin cifrele și dacă au mers toate la timp</span></div>
+      <div class="card">
+        <ul class="checks" id="dataChecks" style="margin-top:0"></ul>
+        <details class="more print-open"><summary>Sursa GPS, pe zile</summary><div class="scroll"><table id="feedTable"></table></div></details>
+      </div>
+    </section>
+
+    <section class="block" aria-labelledby="h-method">
+      <details class="more print-open"><summary><h2 id="h-method" style="display:inline">Cum calculăm</h2> <span class="note">– de unde vine fiecare cifră</span></summary>
+        <div class="card method" style="margin-top:12px" id="method"></div></details>
+    </section>
+
+    <section class="trust" id="trust" aria-label="Cât de sigure sunt cifrele"></section>
+  </main>
+
+  <footer class="foot">Transit TGM · demo neoficial · calculat din pozițiile GPS publice ale autobuzelor Transport Local SA, comparate cu orarul publicat · uz intern</footer>
+</div>
+
+<script src="/statistici.js"></script>
+<script>
+'use strict';
+const { esc, dec, pct0, int, plural, hh, dayLabel, lineBadge, change, changeBy } = TGM;
+const $ = (id) => document.getElementById(id);
+const Q = new URLSearchParams(location.search);
+let mode = ['ieri', '7zile', '30zile'].includes(Q.get('perioada')) ? Q.get('perioada') : '7zile';
+let P = null, O = null, T = null, routesMeta = {}, loadTok = 0;
+const lineState = { key: 'late_day', dir: -1 };
+let linesOpen = false;
+const COST_KEY = 'tgm.panou.costuri';
+
+// ——— formatare ———
+const kmh = (v) => (v == null ? '–' : `${dec(v, 1, 1)} km/h`);
+// „de” din română, fără număr: unitFor(192, 'cursă', 'curse') → „de curse”; unitFor(5, …) → „curse”
+const unitFor = (n, one, many) => plural(Math.round(n), one, many).replace(/^[\d.\s]+/, '');
+const WD = ['duminică', 'luni', 'marți', 'miercuri', 'joi', 'vineri', 'sâmbătă'];
+const one = (v) => (v == null ? '–' : dec(v, 1, 1));
+const lei = (v) => (v == null || !isFinite(v) ? '–' : `${int(v)} lei`);
+const mins = (s) => (s == null ? '–' : s < 570 ? dec(s / 60, 1, 0) : int(s / 60));
+const nd = () => Math.max(1, P?.days?.length || 0);
+const byNum = (a, b) => String(a).localeCompare(String(b), 'ro', { numeric: true });
+const color = (id) => routesMeta[id]?.display_color;
+const linesText = (names) => {
+  const n = [...(names || [])].sort(byNum);
+  return n.length === 1 ? `linia ${esc(n[0])}` : `liniile ${n.map(esc).join(', ')}`;
+};
+const bandText = (b) => ({ '05-07': 'până la 07:00', '07-09': 'la 07:00–09:00', '09-14': 'la 09:00–14:00', '14-18': 'la 14:00–18:00', '18-24': 'după 18:00' })[b] || b;
+const bandShort = (b) => ({ '05-07': 'până la 07', '07-09': '07–09', '09-14': '09–14', '14-18': '14–18', '18-24': 'după 18' })[b] || b;
+const bandLabel = (b) => ({ '05-07': 'până la 07:00', '07-09': '07:00–09:00', '09-14': '09:00–14:00', '14-18': '14:00–18:00', '18-24': 'după 18:00' })[b] || b;
+const OWNERS = { disp: 'Dispecerat', expl: 'Exploatare', prim: 'Primărie', it: 'IT și furnizor GPS' };
+const JOBS = { 'rpt-rollup': 'indicatorii zilei', 'rpt-ops-rollup': 'km, viteză și cauzele întârzierilor', 'rpt-opportunities': 'ajustările de orar', 'tgm-quality': 'verificarea calității',
+               'tgm-import-gtfs': 'importul orarului', 'tgm-cleanup': 'curățarea datelor brute' };
+
+function addDays(iso, n) { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+const weekday = (iso) => new Date(iso + 'T12:00:00Z').getUTCDay();
+function range() {
+  const t = TGM.todayRO(), y = addDays(t, -1);
+  return mode === 'ieri' ? { from: y, to: y } : mode === '7zile' ? { from: addDays(t, -7), to: y } : { from: addDays(t, -30), to: y };
+}
+const prevName = () => (mode === 'ieri' ? 'ziua de dinainte' : mode === '7zile' ? 'cele 7 zile de dinainte' : 'cele 30 de zile de dinainte');
+function periodLabel() {
+  const { from, to } = range();
+  return mode === 'ieri' ? `ieri, ${dayLabel(to)}` : `${mode === '7zile' ? 'ultimele 7 zile' : 'ultimele 30 de zile'} (${dayLabel(from)} – ${dayLabel(to)})`;
+}
+const timeRO = (ts) => new Date(ts).toLocaleTimeString('ro-RO', { timeZone: 'Europe/Bucharest', hour: '2-digit', minute: '2-digit' });
+const dateRO = (ts) => new Date(ts).toLocaleDateString('sv-SE', { timeZone: 'Europe/Bucharest' });
+function syncUrl() {
+  const u = new URLSearchParams();
+  if (mode !== '7zile') u.set('perioada', mode);
+  history.replaceState(null, '', (u.toString() ? `?${u}` : location.pathname) + location.hash);
+}
+
+// ——— costuri: implicit din setări (contract), modificabile aici; rămân doar în acest browser ———
+function readCosts() { try { return JSON.parse(localStorage.getItem(COST_KEY) || '{}') || {}; } catch { return {}; } }
+function saveCosts(c) { try { localStorage.setItem(COST_KEY, JSON.stringify(c)); } catch { /* fără stocare: valorile țin până la reîncărcare */ } }
+let costMem = readCosts();
+function costs() {
+  const c = costMem, S = P?.ops;
+  const km = c.km > 0 ? c.km : P?.costs?.km_lei ?? null;
+  const hourDb = P?.costs?.bus_hour_lei;
+  const hourAuto = km && S?.speed_act ? km * S.speed_act : null;
+  const hour = c.hour > 0 ? c.hour : hourDb || hourAuto;
+  return { km, hour, hourAuto, kmCustom: c.km > 0, hourCustom: c.hour > 0, hourDb };
+}
+const parseNum = (s) => { const v = parseFloat(String(s).trim().replace(/\s/g, '').replace(',', '.')); return isFinite(v) && v > 0 ? v : null; };
+
+// ——— încărcare ———
+async function load() {
+  const { from, to } = range(), my = ++loadTok;
+  syncUrl();
+  $('main').setAttribute('aria-busy', 'true');
+  $('error').innerHTML = '';
+  // ajustările de orar: calculate noaptea pe ultimele 14 zile (calculul pe loc depășește limita de timp a cheii publice)
+  const [p, o, t] = await Promise.allSettled([
+    TGM.rpc('panel_overview', { p_from: from, p_to: to }),
+    TGM.rpc('ops_overview', { p_from: from, p_to: to, p_day_type: null }),
+    TGM.rpc('timetable_opportunities_cached', { p_to: to, p_limit: 12 }),
+  ]);
+  if (my !== loadTok) return;
+  $('main').setAttribute('aria-busy', 'false');
+  if (p.status !== 'fulfilled') {
+    $('error').innerHTML = `<div class="card error" style="margin-top:16px">Datele nu s-au putut încărca: ${esc(p.reason?.message || 'eroare')}. Reîncearcă peste un minut.</div>`;
+    return;
+  }
+  P = p.value; O = o.status === 'fulfilled' ? o.value : null; T = t.status === 'fulfilled' ? t.value : null;
+  render();
+}
+
+function render() {
+  const meta = [periodLabel()];
+  meta.push(P.days.length ? `${plural(P.days.length, 'zi', 'zile')} cu date` : 'nicio zi cu date');
+  if (P.days_excluded.length) meta.push(`fără ${P.days_excluded.map(dayLabel).join(', ')} (colectare incompletă)`);
+  const job = (P.jobs || []).find((j) => j.job === 'rpt-ops-rollup');
+  if (job?.end) meta.push(`calculat ${dateRO(job.end) === TGM.todayRO() ? 'azi' : dayLabel(dateRO(job.end))} la ${timeRO(job.end)}`);
+  $('meta').innerHTML = meta.map(esc).join('<span class="sep" aria-hidden="true">·</span>');
+  document.querySelectorAll('.page-head .seg button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.p === mode));
+  if (!P.days.length || !P.kpis) { renderEmpty(); return; }
+  renderFindings();
+  renderStats();
+  renderActions();
+  renderCauses();
+  renderBuffer();
+  renderDelayLines();
+  renderCorridor();
+  renderMoney();
+  renderDays();
+  renderData();
+  renderMethod();
+  renderTrust();
+}
+
+function renderEmpty() {
+  $('findings').innerHTML = `<li><span class="dot info" aria-hidden="true"></span><span>Nu avem încă date pentru ${esc(periodLabel())}. Cifrele se calculează în fiecare noapte pentru ziua de ieri; alege o perioadă mai lungă.</span></li>`;
+  ['stats', 'statsNote', 'actions', 'whyLead', 'causes', 'causeRows', 'causeKey', 'bufferChart', 'bufferTable', 'delayLines', 'corridor', 'moneyTable', 'moneyNote',
+   'daysTable', 'changes', 'trust', 'bufferKey'].forEach((id) => { $(id).innerHTML = ''; });
+  $('linesMore').hidden = true;
+  renderData();
+  renderMethod();
+}
+
+// ——— ajutoare de analiză ———
+// orele în care autobuzele nu mai au timp de pauză la capete (din ops_overview: în cursă vs. necesare la viteza reală)
+function bufferRows() {
+  const n = O ? Math.max(1, O.days.length) : 1;
+  return (O?.hours || []).filter((h) => h.conc >= 10 && h.need_real != null && h.in_trip > 0 && h.trips >= 15 * n)
+    .map((h) => ({ ...h, slack: Math.max(0, h.in_trip - h.need_real), slack_pct: Math.max(0, 100 * (h.in_trip - h.need_real) / h.in_trip) }));
+}
+const TIGHT = 8;
+function hourRanges(hours) {
+  const hs = [...hours].sort((a, b) => a - b), out = [];
+  hs.forEach((h) => { const last = out[out.length - 1]; if (last && h === last[1] + 1) last[1] = h; else out.push([h, h]); });
+  const t = out.map(([a, b]) => `${hh(a)}–${hh(b + 1)}`);
+  return t.length > 1 ? `${t.slice(0, -1).join(', ')} și ${t[t.length - 1]}` : t[0];
+}
+function corridorLost() {
+  const c = P.corridors?.[0];
+  return c?.directions?.reduce((s, d) => s + (+d.lost_h_day || 0), 0) || 0;
+}
+function feedAlert() {
+  const F = (P.feed || []).filter((f) => f.positions > 0);
+  if (!F.length) return null;
+  const last = F[F.length - 1];
+  if (last.pct_route >= 10) return null;
+  const good = [...F].reverse().find((f) => f.pct_route >= 10);
+  const firstBad = good ? F.find((f) => f.service_date > good.service_date) : F[0];
+  return { last, good, firstBad };
+}
+const lineName = (l) => l.name || routesMeta[l.route_id]?.short_name || l.route_id;
+
+// ——— pe scurt ———
+function renderFindings() {
+  const K = P.kpis, S = P.ops, D = P.delay, n = nd(), items = [];
+  const li = (tone, html) => `<li><span class="dot ${tone}" aria-hidden="true"></span><span>${html}</span></li>`;
+  const pu = K.punctualitate?.value, cr = K.curse_realizate?.value;
+  const cp = P.kpis_prev && change(pu, P.kpis_prev.punctualitate?.value, 'pct', true);
+  items.push(li(cp && cp.tone !== 'flat' ? cp.tone : 'info',
+    `<b>${pct0(pu)} din trecerile prin stații</b> au fost la timp${cp ? ` (${cp.html} față de ${prevName()})` : ''}, iar <b>${pct0(cr)} din cursele din orar</b> au fost confirmate de GPS de la un capăt la altul.`));
+  if (D?.trips >= 30) {
+    const late = 100 * D.arr_late / D.trips, fs = 100 * D.late_from_start / Math.max(1, D.arr_late);
+    items.push(li('bad', `Din cursele urmărite de la un capăt la altul, <b>${pct0(late)} ajung la ultima stație cu peste 3 minute întârziere</b>. La ${pct0(fs)} dintre ele, întârzierea exista deja la plecarea din capăt: ${plural(Math.round(D.fixable_start / n), 'cursă', 'curse')} pe zi ar ajunge la timp doar plecând la oră.`));
+  }
+  const tight = bufferRows().filter((r) => r.slack_pct < TIGHT);
+  if (tight.length) {
+    const lo = Math.min(...tight.map((r) => r.slack_pct)), hi = Math.max(...tight.map((r) => r.slack_pct));
+    items.push(li('bad', `La ${hourRanges(tight.map((r) => r.hour))}, autobuzele sunt în mers aproape tot timpul: rămâne <b>${Math.round(lo) === Math.round(hi) ? pct0(lo) : `${Math.round(lo)}–${pct0(hi)}`} din timp pentru pauze la capete</b>, așa că întârzierea unei curse trece în următoarea. Orarul presupune viteze pe care traficul nu le permite la aceste ore.`));
+  }
+  if (S) {
+    const eq = S.lost_h_day / Math.max(1, S.h_span_bus), cl = corridorLost();
+    items.push(li('info', `Traficul costă <b>${plural(Math.round(S.lost_h_day), 'oră-autobuz', 'ore-autobuz')} pe zi</b>, cât ${plural(Math.round(eq), 'autobuz', 'autobuze')} în circulație o zi întreagă${cl >= 1 ? `; ${int(cl)} dintre ele pe coridorul central, unde orașul pregătește benzi dedicate` : ''}.`));
+  }
+  const fa = feedAlert();
+  if (fa) items.push(li('early', `Din ${dayLabel(fa.firstBad.service_date)}, sursa GPS a operatorului nu mai trimite linia și cursa${fa.good ? ` (${pct0(fa.good.pct_route)} din poziții pe ${dayLabel(fa.good.service_date)}, ${fa.last.pct_route < 1 ? 'sub 1%' : pct0(fa.last.pct_route)} acum)` : ''}. Le deducem noi din traseu și orar; e de cerut furnizorului să le repună.`));
+  if (n < 5 && mode !== 'ieri') items.push(li('info', `Avem date pentru ${plural(n, 'zi', 'zile')}: cifrele devin stabile după 2–3 săptămâni de colectare.`));
+  $('findings').innerHTML = items.join('');
+}
+
+// ——— cifrele principale, cu evoluția pe zile ———
+function spark(vals) {
+  const pts = vals.map((v, i) => ({ i, v })).filter((p) => p.v != null);
+  if (pts.length < 2) return '';
+  const W = 112, H = 34, pad = 3, N = vals.length;
+  const lo = Math.min(...pts.map((p) => +p.v)), hi = Math.max(...pts.map((p) => +p.v));
+  const x = (i) => pad + (W - 2 * pad) * (N === 1 ? 0.5 : i / (N - 1));
+  const y = (v) => (hi === lo ? H / 2 : pad + (H - 2 * pad) * (hi - v) / (hi - lo));
+  let d = '', pen = false;
+  vals.forEach((v, i) => { if (v == null) { pen = false; return; } d += `${pen ? 'L' : 'M'}${x(i).toFixed(1)},${y(+v).toFixed(1)}`; pen = true; });
+  const last = pts[pts.length - 1];
+  const dots = pts.length <= 10 ? pts.slice(0, -1).map((p) => `<circle cx="${x(p.i).toFixed(1)}" cy="${y(+p.v).toFixed(1)}" r="1.6"/>`).join('') : '';
+  return `<svg class="spark" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" aria-hidden="true"><path d="${d}"/>${dots}<circle class="last" cx="${x(last.i).toFixed(1)}" cy="${y(+last.v).toFixed(1)}" r="2.6"/></svg>`;
+}
+function seriesTail() {
+  const s = P.series || [];
+  const first = s.findIndex((d) => d.on_time != null || d.kmh != null || d.km != null);
+  return first < 0 ? [] : s.slice(first);
+}
+function renderStats() {
+  const K = P.kpis, KP = P.kpis_prev, S = P.ops, SP = P.ops_prev, ser = seriesTail(), pn = prevName();
+  const noPrev = !P.prev_days?.length;
+  const vs = (c) => (c ? `${c.html} față de ${pn}` : noPrev ? '' : `fără date pentru ${pn}`);
+  const join = (...xs) => xs.filter(Boolean).join(' · ');
+  const sr = (key, fmt) => ser.filter((d) => d[key] != null).map((d) => `${dayLabel(d.day)}: ${fmt(d[key])}`).join('; ');
+  const tiles = [
+    { label: 'La timp în stații', fig: pct0(K.punctualitate?.value), key: 'on_time', fmt: pct0,
+      cmp: vs(KP && change(K.punctualitate?.value, KP.punctualitate?.value, 'pct', true)),
+      help: 'treceri între 1 min mai devreme și 3 min mai târziu decât orarul' },
+    { label: 'Curse confirmate complet', fig: pct0(K.curse_realizate?.value), key: 'real_pct', fmt: pct0,
+      cmp: vs(KP && change(K.curse_realizate?.value, KP.curse_realizate?.value, 'pct', true)),
+      help: 'văzute prin GPS în cel puțin 80% din stații' },
+    { label: 'Viteza comercială', fig: S ? `${dec(S.speed_act, 1, 1)}<small>km/h</small>` : '–', key: 'kmh', fmt: kmh,
+      cmp: S ? join(`în orar ${kmh(S.speed_sched)}`, vs(SP && changeBy(S.speed_act, SP.speed_act, { better: 'up', unit: 'km/h', digits: 1, flatAbs: 0.2, flatRel: 0 }))) : '–',
+      help: 'distanța cursei împărțită la durata ei, cu tot cu opririle' },
+    { label: 'Timp pierdut în trafic', fig: S ? `${int(S.lost_h_day)}<small>ore-autobuz pe zi</small>` : '–', key: 'lost_h', fmt: (v) => `${int(v)} ore`,
+      cmp: S ? join(`cât ${plural(Math.round(S.lost_h_day / Math.max(1, S.h_span_bus)), 'autobuz', 'autobuze')} o zi întreagă`, vs(SP && changeBy(S.lost_h_day, SP.lost_h_day, { better: 'down', unit: 'ore', flatRel: 0.03 }))) : '–',
+      help: 'față de același drum făcut dimineața devreme, când e liber' },
+    { label: 'Km fără călători', fig: S ? pct0(S.dead_pct) : '–', key: 'dead_pct', fmt: pct0,
+      cmp: S ? join(`${int(S.km_dead_day)} km pe zi`, vs(SP && changeBy(S.dead_pct, SP.dead_pct, { better: 'down', unit: 'puncte', digits: 1, flatAbs: 0.5, flatRel: 0 }))) : '–',
+      help: 'drumuri la autobază, mutări între linii, curse nepotrivite cu orarul' },
+    { label: 'Curse văzute prin GPS', fig: pct0(K.acoperire_gps?.value), key: 'gps', fmt: pct0,
+      cmp: vs(KP && change(K.acoperire_gps?.value, KP.acoperire_gps?.value, 'pct', true)),
+      help: 'restul nu se pot dovedi cu date' },
+  ];
+  $('stats').innerHTML = tiles.map((t) => {
+    const vals = ser.map((d) => d[t.key]);
+    const list = sr(t.key, t.fmt);
+    return `<div class="stat"><div class="top"><div class="label">${esc(t.label)}</div>${spark(vals)}</div><div class="fig">${t.fig}</div>
+      <div class="cmp">${t.cmp}</div><div class="help">${esc(t.help)}</div>${list ? `<span class="sr">Pe zile: ${esc(list)}.</span>` : ''}</div>`;
+  }).join('');
+  $('statsNote').textContent = [
+    ser.length >= 2 ? `Linia mică din colț: fiecare zi cu date${ser.length < 30 ? ` (de la ${dayLabel(ser[0].day)})` : ' din ultimele 30'}, cu ${dayLabel(ser[ser.length - 1].day)} la capăt; valorile, în tabelul „Pe zile”.` : '',
+    noPrev ? `Comparația cu ${pn} apare când avem date și pentru acea perioadă.` : '',
+  ].filter(Boolean).join(' ');
+}
+
+// ——— ce e de făcut ———
+function renderActions() {
+  const D = P.delay, S = P.ops, n = nd(), C = costs(), A = [];
+  const { from, to } = range();
+
+  // 1. dispecerat: plecări la oră din capăt
+  if (D?.trips >= 30 && D.fixable_start > 0) {
+    const top = P.delay_lines.filter((l) => l.fixable_start > 0).sort((a, b) => b.fixable_start - a.fixable_start).slice(0, 3);
+    const bands = P.delay_bands.filter((b) => b.trips >= 20 * n).map((b) => ({ ...b, dl: 100 * b.dep_late / b.trips }));
+    const wb = bands.sort((a, b) => b.dl - a.dl)[0];
+    const todo = [];
+    if (top.length) {
+      const names = top.map((l) => `<b>${esc(lineName(l))}</b>`), nums = top.map((l) => int(l.fixable_start / n));
+      const and = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} și ${xs[xs.length - 1]}` : xs[0]);
+      todo.push(`Urmăriți plecările pe ${top.length === 1 ? 'linia' : 'liniile'} ${and(names)}: acolo sunt cele mai multe curse care ar ajunge la timp plecând la oră (${and(nums)} pe zi).`);
+    }
+    if (wb && wb.dl >= 25) todo.push(`Mai ales ${bandText(wb.band)}, când ${pct0(wb.dl)} din curse pleacă din capăt cu peste 3 minute întârziere.`);
+    if (D.dep_early / n >= 5) todo.push(`Opriți plecările înainte de oră: în fiecare zi, ${plural(Math.round(D.dep_early / n), 'cursă pleacă', 'curse pleacă')} din capăt cu peste 1 minut mai devreme, iar cine vine la ora din orar ${Math.round(D.dep_early / n) === 1 ? 'o pierde' : 'le pierde'}.`);
+    A.push({ owner: OWNERS.disp, effort: 'fără cost', title: 'Plecări la oră din capăt',
+      why: `${pct0(100 * D.dep_late / D.trips)} din curse pleacă din capăt cu peste 3 minute întârziere. Din cele care ajung târziu la ultima stație, ${pct0(100 * D.late_from_start / Math.max(1, D.arr_late))} erau deja în urmă la plecare, iar la ${pct0(100 * D.fixable_start / Math.max(1, D.late_from_start))} dintre acestea drumul în sine a mers bine: au pierdut pe traseu sub 3 minute.`,
+      todo, impact: { v: int(D.fixable_start / n), u: `${unitFor(D.fixable_start / n, 'cursă', 'curse')} pe zi ar ajunge la timp`, s: 'pe drum au pierdut sub 3 minute; doar plecarea le-a întârziat' },
+      link: { href: '#cauze', text: 'Cauzele întârzierilor, pe linii' } });
+  }
+
+  // 2. exploatare: timp de parcurs realist în orar la vârf
+  const buf = bufferRows(), tight = buf.filter((r) => r.slack_pct < TIGHT), items = (T?.items || []).filter((x) => x.gain_day > 0);
+  // aceeași linie și sens apare pe mai multe intervale orare: o singură recomandare, cu intervalul unde câștigă cel mai mult
+  const groups = Object.values(items.reduce((g, x) => {
+    const k = `${x.route_id}|${x.direction_id}`;
+    (g[k] = g[k] || { best: x, n: 0, gain: 0 }); g[k].n += 1; g[k].gain += x.gain_day;
+    if (x.gain_day > g[k].best.gain_day) g[k].best = x;
+    return g;
+  }, {})).sort((a, b) => b.gain - a.gain);
+  if (tight.length || items.length) {
+    const worst = tight.length ? tight.reduce((a, r) => (r.slack_pct < a.slack_pct ? r : a)) : null;
+    const gain = items.reduce((s, x) => s + x.gain_day, 0);
+    const others = worst ? tight.filter((r) => r.hour !== worst.hour).map((r) => r.hour) : [];
+    const why = worst
+      ? `La ${hh(worst.hour)}, la viteza reală, cursele din orar țin ocupate deodată ${plural(Math.round(worst.need_real), 'autobuz', 'autobuze')}, față de ${int(worst.conc)} cât a socotit orarul. Pe traseu erau ${int(worst.in_trip)}, deci pentru pauze la capete rămâne ${pct0(worst.slack_pct)} din timp${others.length ? `; la fel la ${hourRanges(others)}` : ''}.`
+      : 'Pe unele linii, cursele durează constant mai mult decât scrie în orar.';
+    const todo = groups.slice(0, 3).map(({ best: x, n: k }) => `${lineBadgeInline(x)} spre ${esc(x.headsign)}, ${esc(x.label.replace(', vârf', ''))}: cursa cu ${plural(Math.abs(x.delta_end_min), 'minut', 'minute')} mai ${x.delta_end_min >= 0 ? 'lungă' : 'scurtă'} în orar, la timp ${pct0(x.pct_now)} → ${pct0(x.pct_new)}${k > 1 ? `; câștig și în alte ${plural(k - 1, 'interval orar', 'intervale orare')}` : ''}.`);
+    if (tight.length) todo.push('La orele de vârf, mai mult timp de parcurs în orar înseamnă fie un autobuz în plus pe liniile cele mai încărcate, fie intervale puțin mai mari: de hotărât cu dispeceratul.');
+    A.push({ owner: OWNERS.expl, effort: 'modificare de orar', title: 'Timp de parcurs realist în orar, la orele de vârf', why, todo,
+      impact: gain ? { v: `+${int(gain)}`, u: `${unitFor(gain, 'trecere', 'treceri')} prin stații la timp, în plus, pe zi`, s: `din ${plural(items.length, 'ajustare', 'ajustări')} de orar pe ${plural(groups.length, 'linie', 'linii')}, calculate pe ${plural(T.days_data, 'zi lucrătoare', 'zile lucrătoare')} din ultimele ${T.window_days || 14}` } : null,
+      link: { href: `/raport?de=${encodeURIComponent(T?.from || from)}&pana=${encodeURIComponent(T?.to || to)}#oppSec`, text: 'Toate ajustările de orar propuse, în Raport' } });
+  }
+
+  // 3. primărie: prioritate pentru autobuz pe coridorul central
+  const cl = corridorLost(), cor = P.corridors?.[0], seg = O?.segments?.[0];
+  if (cl >= 1 || seg) {
+    const len = (cor?.directions || []).reduce((s, d) => s + (+d.length_m || 0), 0);
+    const todo = ['Folosiți cifrele de acum ca reper „înainte” pentru proiectul cu benzi dedicate; după lucrări, panoul arată câte ore s-au recuperat.'];
+    if (seg) todo.push(`Prioritate la semafor sau bandă dedicată pe porțiunile cele mai lente; prima: <b>${esc(seg.from_name)} → ${esc(seg.to_name)}</b>, ${bandText(seg.band)}: ${kmh(seg.kmh)}, față de ${kmh(seg.ref_kmh)} când e liber.`);
+    A.push({ owner: OWNERS.prim, effort: 'investiție a orașului', title: 'Prioritate pentru autobuz pe coridorul central',
+      why: cl >= 1 ? `Pe coridorul central (${(cor?.directions || []).map((d) => `${esc(d.from_name)} → ${esc(d.to_name)}`).join(' și ')}) se pierd ${plural(Math.round(cl * 10) / 10, 'oră-autobuz', 'ore-autobuz')} pe zi${S ? `, ${pct0(100 * cl / S.lost_h_day)} din tot timpul pierdut în rețea` : ''}${len ? `, pe ${dec(len / 1000, 1, 1)} km de traseu` : ''}.` : 'Câteva porțiuni din centru adună cea mai mare parte din timpul pierdut în trafic.',
+      todo, impact: cl >= 1 ? { v: one(cl), u: 'ore-autobuz pe zi, pe coridor', s: C.hour ? `≈ ${lei(cl * C.hour)} pe zi, la costul pe oră de mai jos` : '' } : null,
+      link: { href: '#coridor', text: 'Coridorul central, pe intervale orare' } });
+  }
+
+  // 4. IT și furnizor GPS: linia și cursa înapoi în sursă; curse fără urmă GPS
+  const fa = feedAlert(), tr = P.trips;
+  const unconf = tr ? Math.max(0, tr.km_sched_day - tr.km_realized_day) : 0;
+  if (fa || (tr && tr.unobserved_day / Math.max(1, tr.sched_day) >= 0.05)) {
+    const parts = [];
+    if (fa) parts.push(`Din ${dayLabel(fa.firstBad.service_date)}, ${fa.last.pct_route < 1 ? 'sub 1%' : pct0(fa.last.pct_route)} din pozițiile GPS mai au linia și cursa${fa.good ? ` (pe ${dayLabel(fa.good.service_date)}: ${pct0(fa.good.pct_route)})` : ''}; le deducem noi din traseu și orar.`);
+    if (tr) parts.push(`Separat, ${plural(tr.unobserved_day, 'cursă din orar nu apare', 'curse din orar nu apar')} deloc în GPS și ${plural(tr.partial_day, 'cursă apare', 'curse apar')} doar pe o parte din traseu, în fiecare zi.`);
+    const todo = [];
+    if (fa) todo.push('Cereți furnizorului sistemului de pe autobuze să trimită din nou linia, cursa, viteza și direcția.');
+    todo.push('Verificați la autobază autobuzele care nu transmit sau transmit cu goluri; o cursă fără GPS nu poate fi dovedită în raportul lunar.');
+    A.push({ owner: OWNERS.it, effort: 'cerere către furnizor', title: 'Date GPS complete, ca fiecare cursă să poată fi dovedită', why: parts.join(' '), todo,
+      impact: unconf ? { v: int(unconf), u: 'km pe zi din orar, neconfirmați', s: C.km ? `≈ ${lei(unconf * C.km)} pe zi de serviciu fără dovadă` : '' } : null,
+      link: { href: '#date', text: 'Starea datelor' } });
+  }
+
+  // 5. exploatare: km fără călători
+  if (S && S.dead_pct >= 8) {
+    const veh = (O?.vehicles?.all || []).filter((v) => v.days >= Math.min(2, n) && v.km_day > 0)
+      .map((v) => ({ ...v, dead: v.km_day - (v.km_trip_day || 0) })).sort((a, b) => b.dead - a.dead).slice(0, 3);
+    const perPt = S.km_gps_day / 100;
+    const todo = [];
+    if (veh.length) todo.push(`Comparați cu foile de parcurs autobuzele cu cei mai mulți km fără călători: ${veh.map((v) => `<b>${esc(v.vehicle_id)}</b> (${int(v.dead)} km pe zi)`).join(', ')}.`);
+    todo.push('Verificați drumurile de la autobază la primul capăt și mutările între linii din programul de lucru al autobuzelor.');
+    A.push({ owner: OWNERS.expl, effort: 'verificare internă', title: 'Mai puțini km fără călători',
+      why: `${pct0(S.dead_pct)} din km parcurși (${int(S.km_dead_day)} km pe zi) sunt în afara curselor: drumuri la și de la autobază, mutări între linii, dar și curse pe care GPS-ul nu le-a putut lega de orar. Fiecare punct procentual înseamnă ${int(perPt)} km pe zi.`,
+      todo, impact: C.km ? { v: lei(perPt * C.km), u: 'pe zi, pentru fiecare punct procentual mai puțin', s: `la ${dec(C.km, 2, 2)} lei pe km` } : { v: int(perPt), u: 'km pe zi pentru fiecare punct procentual' },
+      link: { href: '/viteza', text: 'Km pe autobuz, în Km și viteză' } });
+  }
+
+  $('actions').innerHTML = A.length ? A.map((a, i) => `<li class="act">
+      <span class="n" aria-hidden="true">${i + 1}</span>
+      <div class="who"><span class="owner">${esc(a.owner)}</span><span>${esc(a.effort)}</span></div>
+      <h3>${esc(a.title)}</h3>
+      <p class="why">${a.why}</p>
+      ${a.todo.length ? `<ul>${a.todo.map((t) => `<li>${t}</li>`).join('')}</ul>` : ''}
+      ${a.impact ? `<div class="impact"><div class="v">${a.impact.v}</div><div class="u">${esc(a.impact.u)}</div>${a.impact.s ? `<div class="s">${esc(a.impact.s)}</div>` : ''}</div>` : '<div class="impact"></div>'}
+      <a class="go" href="${esc(a.link.href)}">${esc(a.link.text)} →</a>
+    </li>`).join('') : '<li class="card muted">Nu avem încă destule date ca să propunem pași concreți pentru această perioadă.</li>';
+}
+function lineBadgeInline(x) { return `<b>Linia ${esc(x.name)}</b>`; }
+
+// ——— de ce întârzie ———
+function renderCauses() {
+  const D = P.delay, n = nd();
+  if (!D?.trips) {
+    $('whyLead').textContent = 'Nu avem încă curse urmărite de la un capăt la altul în această perioadă.';
+    ['causes', 'causeRows', 'causeKey'].forEach((id) => { $(id).innerHTML = ''; });
+    $('whyNote').textContent = '';
+    return;
+  }
+  const late = 100 * D.arr_late / D.trips, fs = 100 * D.late_from_start / Math.max(1, D.arr_late);
+  $('whyNote').textContent = mode === 'ieri' ? 'ziua de ieri' : 'media zilelor din perioadă';
+  $('whyLead').innerHTML = `Din cele ${plural(Math.round(D.trips / n), 'cursă', 'curse')} pe zi urmărite de la prima la ultima stație, <b>${pct0(late)} ajung cu peste 3 minute întârziere</b> (în medie, autobuzul ajunge cu ${TGM.delay(D.arr_avg_s).replace('+', '')} în urmă). Întârzierea are două surse, cu remedii diferite:`;
+  $('causes').innerHTML = `
+    <div class="cause"><span class="sw" style="background:var(--c-start)" aria-hidden="true"></span><span class="t">Pleacă deja târziu din capăt</span>
+      <span class="big">${pct0(fs)}<small>${plural(Math.round(D.late_from_start / n), 'cursă', 'curse')} pe zi</small></span>
+      <p>Ține de dispecerat și de pauza de la capăt: autobuzul vine târziu din cursa de dinainte sau pleacă mai târziu decât scrie. ${plural(Math.round(D.fixable_start / n), 'cursă ar ajunge', 'curse ar ajunge')} la timp doar plecând la oră.</p></div>
+    <div class="cause"><span class="sw" style="background:var(--c-route)" aria-hidden="true"></span><span class="t">Pleacă la timp, întârzie pe drum</span>
+      <span class="big">${pct0(100 - fs)}<small>${plural(Math.round(D.late_en_route / n), 'cursă', 'curse')} pe zi</small></span>
+      <p>Ține de trafic și de orar: timpul de parcurs din orar e prea scurt pentru ora respectivă. Remediul: orar realist și prioritate pentru autobuz pe porțiunile lente.</p></div>`;
+  const row = (label, b, total) => {
+    const pa = 100 * b.late_from_start / b.trips, pb = 100 * (b.arr_late - b.late_from_start) / b.trips, pl = 100 * b.arr_late / b.trips;
+    const aria = `${label}: ${pct0(pl)} din ${plural(Math.round(b.trips / n), 'cursă', 'curse')} pe zi ajung târziu; ${pct0(pa)} au plecat deja târziu din capăt, ${pct0(pb)} au întârziat pe drum.`;
+    return `<div class="crow${total ? ' total' : ''}" role="listitem" aria-label="${esc(aria)}">
+      <div class="lab" aria-hidden="true">${total ? `<b>${esc(label)}</b>` : esc(label)}<small>${plural(Math.round(b.trips / n), 'cursă', 'curse')} pe zi</small></div>
+      <div class="track" aria-hidden="true"><span style="width:${pa.toFixed(2)}%;background:var(--c-start)"></span><span style="width:${pb.toFixed(2)}%;background:var(--c-route)"></span></div>
+      <div class="val" aria-hidden="true"><b>${pct0(pl)}</b> ajung târziu<small>${pct0(pa)} din capăt · ${pct0(pb)} pe drum</small></div></div>`;
+  };
+  const bands = P.delay_bands.filter((b) => b.trips >= 10 * n);
+  $('causeRows').innerHTML = bands.map((b) => row(bandLabel(b.band), b, false)).join('')
+    + row('Toată ziua', D, true);
+  $('causeKey').innerHTML = `<span><i style="background:var(--c-start)"></i>au plecat deja târziu din capăt</span><span><i style="background:var(--c-route)"></i>au întârziat pe drum</span><span><i style="background:var(--raised);border:1px solid var(--line-strong)"></i>au ajuns la timp</span>`;
+}
+
+// grafic cu bare pe ore: timp rămas pentru pauze la capete (% din timpul autobuzelor în cursă)
+function renderBuffer() {
+  const box = $('bufferChart'), rows = bufferRows();
+  if (rows.length < 4) {
+    box.innerHTML = `<div class="empty">${O ? 'Nu sunt încă destule ore cu date.' : 'Nu s-au putut încărca datele pe ore.'}</div>`;
+    $('bufferTable').innerHTML = ''; $('bufferKey').innerHTML = '';
+    return;
+  }
+  const W = Math.max(300, Math.round(box.clientWidth || 960)), narrow = W < 600;
+  const Ht = narrow ? 200 : 230, L = 40, R = 4, Tp = 22, B = 26, PH = Ht - Tp - B;
+  const hi = Math.max(10, Math.ceil(Math.max(...rows.map((r) => r.slack_pct)) / 10) * 10);
+  const step = (W - L - R) / rows.length, bw = Math.min(26, step * 0.62), every = step < 22 ? 2 : 1;
+  const y = (v) => Tp + PH * (hi - v) / hi;
+  const desc = 'Pe ore: ce parte din timpul autobuzelor în cursă rămâne pentru pauze la capete, după ce fac traseul la viteza reală. Valorile sunt și în tabelul de dedesubt.';
+  let s = `<svg viewBox="0 0 ${W} ${Ht}" width="${W}" height="${Ht}" role="group" aria-label="${esc(desc)}">`;
+  const tick = hi <= 20 ? 5 : 10;
+  for (let v = 0; v <= hi; v += tick) s += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/><text class="ax" x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${v}%</text>`;
+  s += `<text class="ax-title" x="${L}" y="${Tp - 10}">din timpul autobuzelor în cursă</text><g class="bars" role="list">`;
+  rows.forEach((r, i) => {
+    const x = L + i * step + (step - bw) / 2, v = r.slack_pct, low = v < TIGHT, h = Math.max(1, Tp + PH - y(v));
+    const label = `${hh(r.hour)}: ${pct0(v)} din timp pentru pauze; ${int(r.in_trip)} autobuze în cursă, ${int(r.need_real)} necesare la viteza reală, ${int(r.conc)} după orar.`;
+    s += `<g class="h" role="listitem" tabindex="0" data-i="${i}" aria-label="${esc(label)}"><rect class="hit" x="${L + i * step + 1}" y="${Tp - 8}" width="${Math.max(1, step - 2)}" height="${PH + 16}" rx="6"/>`;
+    s += `<rect class="bar${low ? ' low' : ''}" x="${x}" y="${Tp + PH - h}" width="${bw}" height="${h}" rx="${Math.min(3, bw / 2)}"/>`;
+    if (low && step >= 16) s += `<text class="val low" x="${x + bw / 2}" y="${Tp + PH - h - 6}" text-anchor="middle">${Math.round(v)}%</text>`;
+    if (i % every === 0) s += `<text class="ax" x="${x + bw / 2}" y="${Tp + PH + 16}" text-anchor="middle">${String(r.hour).padStart(2, '0')}</text>`;
+    s += '</g>';
+  });
+  s += `</g></svg><div class="tip" aria-hidden="true"></div>`;
+  box.innerHTML = s;
+  const tip = box.querySelector('.tip');
+  const show = (g) => {
+    const r = rows[+g.dataset.i];
+    tip.innerHTML = `<div class="t">${hh(r.hour)}–${String(r.hour).padStart(2, '0')}:59</div>
+      <div class="r">pentru pauze la capete <b>${pct0(r.slack_pct)}</b> din timp</div>
+      <div class="r">în cursă: <b>${plural(Math.round(r.in_trip), 'autobuz', 'autobuze')}</b></div>
+      <div class="r">necesare la viteza reală: <b>${int(r.need_real)}</b> · după orar: ${int(r.conc)}</div>`;
+    const bb = box.getBoundingClientRect(), gb = g.getBoundingClientRect();
+    tip.style.left = Math.min(Math.max(0, gb.left - bb.left + gb.width / 2 - 140), bb.width - 330) + 'px';
+    tip.style.top = '0px'; tip.style.opacity = 1;
+  };
+  box.querySelectorAll('.h').forEach((g) => {
+    g.addEventListener('pointerenter', () => show(g)); g.addEventListener('focus', () => show(g));
+    g.addEventListener('pointerleave', () => { tip.style.opacity = 0; }); g.addEventListener('blur', () => { tip.style.opacity = 0; });
+  });
+  $('bufferKey').innerHTML = `<span><i style="background:var(--ok-fill)"></i>timp rămas pentru pauze la capete</span><span><i style="background:var(--late-fill)"></i>sub ${TIGHT}%: aproape fără pauză, întârzierile trec din cursă în cursă</span>`;
+  $('bufferTable').innerHTML = `<caption class="sr">Timp pentru pauze la capete, pe ore</caption>
+    <thead><tr><th scope="col">Ora</th><th scope="col" class="num">Autobuze în cursă</th><th scope="col" class="num">Necesare la viteza reală</th><th scope="col" class="num">Necesare după orar</th><th scope="col" class="num">Timp pentru pauze</th></tr></thead>
+    <tbody>${rows.map((r) => `<tr><th scope="row">${hh(r.hour)}</th><td class="num">${int(r.in_trip)}</td><td class="num">${int(r.need_real)}</td><td class="num">${int(r.conc)}</td>
+      <td class="num">${r.slack_pct < TIGHT ? `<span class="lo">${pct0(r.slack_pct)}</span>` : pct0(r.slack_pct)}</td></tr>`).join('')}</tbody>`;
+}
+
+function renderDelayLines() {
+  const n = nd(), { from, to } = range();
+  const rows = (P.delay_lines || []).map((l) => ({
+    ...l, nm: lineName(l), sort_order: routesMeta[l.route_id]?.sort_order ?? 999,
+    trips_day: l.trips / n, late_day: l.arr_late / n, late_pct: 100 * l.arr_late / l.trips,
+    fs_pct: l.arr_late ? 100 * l.late_from_start / l.arr_late : null, fix_day: l.fixable_start / n,
+  }));
+  const lever = (r) => (r.arr_late < 3 * n || r.late_pct < 20 ? '<span class="muted">–</span>' : r.fs_pct >= 50 ? 'plecarea din capăt' : r.fs_pct <= 25 ? 'drumul: orar, trafic' : 'amândouă');
+  const cols = [
+    { key: 'sort_order', label: 'Linia', first: 'asc', cell: (r) => lineBadge(r.nm, color(r.route_id), `/raport?de=${from}&pana=${to}&linie=${encodeURIComponent(r.route_id)}#traseu`) },
+    { key: 'trips_day', label: 'Curse urmărite pe zi', num: true, first: 'desc', cell: (r) => int(r.trips_day) },
+    { key: 'late_day', label: 'Ajung târziu, pe zi', num: true, first: 'desc', cell: (r) => int(r.late_day) },
+    { key: 'late_pct', label: 'din curse', num: true, first: 'desc', cell: (r) => `<span class="${r.late_pct >= 60 ? 'lo' : ''}">${pct0(r.late_pct)}</span>` },
+    { key: 'fs_pct', label: 'din care plecate târziu din capăt', num: true, first: 'desc', cell: (r) => (r.fs_pct == null ? '–' : pct0(r.fs_pct)) },
+    { key: 'fix_day', label: 'Ar ajunge la timp plecând la oră, pe zi', num: true, first: 'desc', cell: (r) => (r.fix_day >= 0.5 ? int(r.fix_day) : '–') },
+    { key: 'dep_avg_s', label: 'Întârziere medie la plecare', num: true, first: 'desc', cell: (r) => TGM.delay(r.dep_avg_s) },
+    { key: 'arr_avg_s', label: 'la sosire', num: true, first: 'desc', cell: (r) => TGM.delay(r.arr_avg_s) },
+    { key: 'lever', label: 'Unde e pârghia', first: 'asc', sort: (r) => (r.fs_pct == null ? 'z' : r.fs_pct >= 50 ? 'a' : r.fs_pct <= 25 ? 'c' : 'b'), cell: (r) => `<span class="lever">${lever(r)}</span>` },
+  ];
+  const tb = $('delayLines'), btn = $('linesMore');
+  if (!rows.length) { tb.innerHTML = '<caption class="sr">Cauzele întârzierilor pe linii</caption><tbody><tr><td class="muted">Nu avem încă linii cu destule curse urmărite.</td></tr></tbody>'; btn.hidden = true; return; }
+  TGM.sortableTable(tb, rows, cols, lineState, 'Cauzele întârzierilor pe linii');
+  btn.hidden = rows.length <= 10;
+  const sync = () => { tb.classList.toggle('collapsed', !linesOpen); btn.textContent = linesOpen ? 'Arată doar primele 10' : `Arată toate cele ${plural(rows.length, 'linie', 'linii')}`; btn.setAttribute('aria-expanded', linesOpen); };
+  btn.onclick = () => { linesOpen = !linesOpen; sync(); };
+  sync();
+}
+
+// ——— coridorul central ———
+function renderCorridor() {
+  const c = P.corridors?.[0], S = P.ops, C = costs();
+  if (!c || !c.directions?.length) { $('corridor').innerHTML = '<p class="muted">Nu avem încă treceri pe coridor în această perioadă.</p>'; $('corNote').textContent = ''; return; }
+  const days = P.days;
+  $('corNote').textContent = `reper măsurat ${days.length === 1 ? dayLabel(days[0]) : `${dayLabel(days[0])} – ${dayLabel(days[days.length - 1])}`}, înainte de lucrări`;
+  const all = c.directions.flatMap((d) => (d.bands || []).map((b) => b.t_s));
+  const max = Math.max(...all, ...c.directions.map((d) => d.free_s || 0), 1);
+  const dirHtml = (d) => {
+    const full = [...(d.lines_full || [])].sort(byNum), partial = (d.lines || []).length - full.length;
+    const lines = full.length ? `tot coridorul: ${linesText(full)}${partial > 0 ? `; încă ${plural(partial, 'linie', 'linii')} pe o parte din el` : ''}` : (d.lines?.length ? `${linesText(d.lines)}` : '');
+    const bands = (d.bands || []).map((b) => {
+      const extra = d.free_s != null ? Math.max(0, b.t_s - d.free_s) : 0, free = b.t_s - extra;
+      const aria = `${bandText(b.band)}: ${mins(b.t_s)} minute${d.free_s != null ? `, cu ${mins(extra)} minute mai mult decât când e liber` : ''}`;
+      return `<div class="trow" role="listitem" aria-label="${esc(aria)}"><span class="lab" aria-hidden="true">${esc(bandShort(b.band))}</span>
+        <div class="track" aria-hidden="true"><span class="free" style="width:${(100 * free / max).toFixed(2)}%"></span>${extra >= 15 ? `<span class="extra" style="width:${(100 * extra / max).toFixed(2)}%"></span>` : ''}</div>
+        <span class="val" aria-hidden="true"><b>${mins(b.t_s)} min</b>${extra >= 15 ? ` <span>+${mins(extra)} min</span>` : ''}</span></div>`;
+    }).join('');
+    return `<div class="cdir"><h3>${esc(d.direction[0].toUpperCase() + d.direction.slice(1))}: ${esc(d.from_name)} → ${esc(d.to_name)}</h3>
+      <p class="note">${d.length_m ? `${dec(d.length_m / 1000, 1, 1)} km · ` : ''}${plural(d.segments, 'porțiune', 'porțiuni')} între stații · ${plural(d.trips_day || 0, 'trecere', 'treceri')} pe zi${lines ? ` · ${lines}` : ''}</p>
+      <div role="list" aria-label="Durata drumului pe intervale orare">${bands || '<p class="muted">Prea puține treceri pe intervale.</p>'}</div>
+      <p class="lost">${d.free_s != null ? `Când e liber: <b>${mins(d.free_s)} min</b>. ` : ''}Se pierd <b>${plural(+(+d.lost_h_day).toFixed(1), 'oră-autobuz', 'ore-autobuz')} pe zi</b>.</p></div>`;
+  };
+  const cl = corridorLost(), len = c.directions.reduce((s, d) => s + (+d.length_m || 0), 0);
+  const dl = c.directions.flatMap((d) => (d.daily || []).map((x) => x.day)), nDays = new Set(dl).size;
+  $('corridor').innerHTML = `
+    <p class="lead" style="font-size:15px;line-height:23px">${esc(c.description || '')}</p>
+    <p class="note" style="margin:8px 0 0;max-width:90ch">${esc(c.project || '')}${c.source_url ? ` <a href="${esc(c.source_url)}" target="_blank" rel="noopener noreferrer">Anunțul de licitație</a>.` : ''} Data începerii lucrărilor nu e încă publică.</p>
+    <div class="cdirs">${c.directions.map(dirHtml).join('')}</div>
+    <div class="key"><span><i style="background:var(--ok-fill)"></i>cât durează drumul când e liber (dimineața devreme)</span><span><i style="background:var(--late-fill)"></i>timp în plus din cauza traficului și a opririlor mai lungi</span></div>
+    ${dailyTable(c)}
+    <p class="sum">Pe ambele sensuri, coridorul costă <b>${plural(+cl.toFixed(1), 'oră-autobuz', 'ore-autobuz')} pe zi</b>${S ? `, ${pct0(100 * cl / S.lost_h_day)} din tot timpul pierdut în trafic în rețea` : ''}${len ? `, pe doar ${dec(len / 1000, 1, 1)} km de traseu` : ''}${C.hour ? `; la costul pe oră de mai jos, ≈ <b>${lei(cl * C.hour)} pe zi</b>` : ''}. ${nDays >= 5 ? '' : 'Când avem câteva săptămâni de date și încep lucrările, aici se vede efectul: același drum, aceleași intervale, înainte și după.'}</p>`;
+}
+
+// reperul „înainte”: durata la orele de vârf, zi de zi (aceleași porțiuni, aceleași intervale)
+function dailyTable(c) {
+  const cols = [];
+  c.directions.forEach((d) => ['07-09', '14-18'].forEach((band) => cols.push({ d, band })));
+  const days = [...new Set(c.directions.flatMap((d) => (d.daily || []).map((x) => x.day)))].sort();
+  if (days.length < 2) return '';
+  const val = (d, band, day) => (d.daily || []).find((x) => x.day === day && x.band === band)?.t_s;
+  return `<details class="more print-open"><summary>Durata la orele de vârf, zi de zi</summary><div class="scroll"><table>
+    <caption class="sr">Durata drumului pe coridor la orele de vârf, pe zile, în minute</caption>
+    <thead><tr><th scope="col">Ziua</th>${cols.map((k) => `<th scope="col" class="num">${esc(k.d.direction)}, ${esc(bandShort(k.band))}</th>`).join('')}</tr></thead>
+    <tbody>${days.map((day) => `<tr><th scope="row">${esc(WD[weekday(day)])}, ${esc(dayLabel(day))}</th>${cols.map((k) => { const v = val(k.d, k.band, day); return `<td class="num">${v == null ? '–' : `${mins(v)} min`}</td>`; }).join('')}</tr>`).join('')}</tbody>
+  </table></div></details>`;
+}
+
+// ——— bani ———
+function renderMoney() {
+  const S = P.ops, tr = P.trips, C = costs(), cl = corridorLost();
+  const kmIn = $('costKm'), hourIn = $('costHour');
+  if (document.activeElement !== kmIn) kmIn.value = C.km ? dec(C.km, 2, 2) : '';
+  if (document.activeElement !== hourIn) hourIn.value = C.hour ? dec(C.hour, 0, 0) : '';
+  $('costKmSrc').textContent = C.kmCustom ? 'introdus de dvs., păstrat doar în acest browser' : P.costs?.km_ref ? `${P.costs.km_ref} (valoarea din primul an); puneți valoarea de azi dacă o aveți` : 'nesetat';
+  $('costHourSrc').textContent = C.hourCustom ? 'introdus de dvs., păstrat doar în acest browser'
+    : C.hourDb ? 'din setările platformei'
+      : C.hourAuto ? `estimat: ${dec(C.km, 2, 2)} lei pe km × ${dec(S.speed_act, 1, 1)} km/h viteza comercială; costul real al unei ore (șofer și autobuz) e mai bun` : 'nesetat';
+  $('costReset').hidden = !(C.kmCustom || C.hourCustom);
+  const month = 30;
+  const rows = [];
+  if (S) {
+    rows.push({ what: 'Timp pierdut în trafic', note: 'față de același drum dimineața devreme; nu tot se poate recupera', q: `${plural(Math.round(S.lost_h_day), 'oră-autobuz', 'ore-autobuz')}`, v: C.hour ? S.lost_h_day * C.hour : null });
+    if (cl >= 1) rows.push({ what: 'din care pe coridorul central', sub: true, q: `${plural(+cl.toFixed(1), 'oră-autobuz', 'ore-autobuz')}`, v: C.hour ? cl * C.hour : null });
+    rows.push({ what: 'Km fără călători', note: 'o parte sunt necesari: drumul de la autobază la capăt', q: `${int(S.km_dead_day)} km`, v: C.km ? S.km_dead_day * C.km : null });
+    rows.push({ what: 'fiecare punct procentual mai puțin', sub: true, q: `${int(S.km_gps_day / 100)} km`, v: C.km ? S.km_gps_day / 100 * C.km : null });
+  }
+  if (tr) {
+    const unconf = Math.max(0, tr.km_sched_day - tr.km_realized_day);
+    rows.push({ what: 'Km din orar neconfirmați de GPS', note: 'nu înseamnă curse neefectuate: sunt km pe care datele de acum nu-i pot dovedi', q: `${int(unconf)} km`, v: C.km ? unconf * C.km : null });
+    rows.push({ what: `curse nevăzute deloc (${int(tr.unobserved_day)} pe zi)`, sub: true, q: `${int(tr.km_unobserved_day)} km`, v: C.km ? tr.km_unobserved_day * C.km : null });
+  }
+  $('moneyTable').innerHTML = `<caption class="sr">Costuri estimate</caption>
+    <thead><tr><th scope="col">Ce</th><th scope="col" class="num">Pe zi</th><th scope="col" class="num">Lei pe zi</th><th scope="col" class="num">Lei pe lună</th></tr></thead>
+    <tbody>${rows.map((r) => `<tr><td class="what${r.sub ? ' sub' : ''}">${r.sub ? `<span class="muted">${esc(r.what)}</span>` : esc(r.what)}${r.note ? `<small>${esc(r.note)}</small>` : ''}</td>
+      <td class="num">${esc(r.q)}</td><td class="num">${r.v == null ? '–' : r.sub ? `<span class="muted">${lei(r.v)}</span>` : lei(r.v)}</td>
+      <td class="num">${r.v == null ? '–' : r.sub ? `<span class="muted">${lei(r.v * month)}</span>` : `<b style="font-weight:500">${lei(r.v * month)}</b>`}</td></tr>`).join('')}</tbody>`;
+  const weekdaysOnly = P.days.every((d) => weekday(d) >= 1 && weekday(d) <= 5);
+  $('moneyNote').textContent = `Luna = media pe zi × 30.${weekdaysOnly ? ' Media e din zile lucrătoare; o lună cu weekenduri, când circulă mai puține autobuze, iese ceva mai mică.' : ''} Rândurile nu se adună: sunt costuri diferite, unele se suprapun. Costul pe km și pe oră se pot schimba aici; rămân doar în acest browser.`;
+}
+function onCostInput(which, el) {
+  const v = parseNum(el.value);
+  costMem = { ...costMem, [which]: v };
+  if (!v) delete costMem[which];
+  saveCosts(costMem);
+  renderMoney();
+  renderActions();
+  renderCorridor();
+}
+
+// ——— pe zile și schimbări ———
+function renderDays() {
+  const { from, to } = range();
+  const rows = (P.series || []).filter((d) => d.day >= from && d.day <= to && (d.excluded || d.on_time != null || d.kmh != null || d.km != null));
+  $('daysNote').textContent = 'zilele din perioadă cu date; zilele cu colectare incompletă nu intră în cifre';
+  $('daysTable').innerHTML = rows.length ? `<caption class="sr">Indicatorii pe zile</caption>
+    <thead><tr><th scope="col">Ziua</th><th scope="col" class="num">La timp în stații</th><th scope="col" class="num">Curse confirmate</th><th scope="col" class="num">Ajung târziu la capăt</th>
+      <th scope="col" class="num">Viteza comercială</th><th scope="col" class="num">Timp pierdut în trafic</th><th scope="col" class="num">Km parcurși</th><th scope="col" class="num">Fără călători</th><th scope="col" class="num">Curse văzute prin GPS</th></tr></thead>
+    <tbody>${rows.map((d) => d.excluded
+      ? `<tr class="excluded"><th scope="row">${esc(WD[weekday(d.day)])}, ${esc(dayLabel(d.day))}</th><td colspan="8">exclusă: colectarea noastră a mers sub 90% din program</td></tr>`
+      : `<tr><th scope="row">${esc(WD[weekday(d.day)])}, ${esc(dayLabel(d.day))}</th><td class="num">${pct0(d.on_time)}</td><td class="num">${pct0(d.real_pct)}</td><td class="num">${pct0(d.arr_late_pct)}</td>
+        <td class="num">${kmh(d.kmh)}</td><td class="num">${d.lost_h == null ? '–' : `${int(d.lost_h)} ore`}</td><td class="num">${d.km == null ? '–' : int(d.km)}</td>
+        <td class="num">${pct0(d.dead_pct)}</td><td class="num">${pct0(d.gps)}</td></tr>`).join('')}</tbody>` : '<tbody><tr><td class="muted">Nicio zi cu date în perioadă.</td></tr></tbody>';
+
+  const ch = P.changes || [];
+  if (!P.prev_days?.length) {
+    const first = seriesTail()[0];
+    $('changes').innerHTML = `<p class="muted" style="margin:0">Comparația apare când avem date și pentru ${esc(prevName())}${first ? ` (prima zi completă: ${esc(dayLabel(first.day))})` : ''}.</p>`;
+    return;
+  }
+  if (mode === 'ieri') {
+    $('changes').innerHTML = '<p class="muted" style="margin:0;max-width:84ch">Pe o singură zi, diferențele pe linii de 10–15 puncte pot fi întâmplătoare (o cursă blocată, un autobuz înlocuit). Schimbările pe linii le arătăm de la 7 zile în sus.</p>';
+    return;
+  }
+  const minPass = 150, thr = 5;
+  const rowsC = ch.filter((c) => c.passages_day >= minPass && c.on_time != null && c.on_time_prev != null).map((c) => ({ ...c, d: c.on_time - c.on_time_prev }));
+  const worse = rowsC.filter((c) => c.d <= -thr).sort((a, b) => a.d - b.d).slice(0, 5);
+  const better = rowsC.filter((c) => c.d >= thr).sort((a, b) => b.d - a.d).slice(0, 5);
+  const item = (c) => `<li>${lineBadge(c.name, color(c.route_id))}<div><div>${pct0(c.on_time_prev)} → <b>${pct0(c.on_time)}</b> la timp</div>
+      <div class="sub">${c.kmh != null && c.kmh_prev != null ? `viteza ${kmh(c.kmh_prev)} → ${kmh(c.kmh)} · ` : ''}${plural(c.passages_day, 'trecere', 'treceri')} pe zi</div></div>
+      ${change(c.on_time, c.on_time_prev, 'pct', true).html}</li>`;
+  $('changes').innerHTML = (worse.length || better.length) ? `<div class="chg-cols">
+      <div><h3 style="font-size:13px;color:var(--ink-3);font-weight:400">S-au înrăutățit</h3>${worse.length ? `<ul class="chglist">${worse.map(item).join('')}</ul>` : '<p class="muted">Nicio linie cu peste 5 puncte mai puțin.</p>'}</div>
+      <div><h3 style="font-size:13px;color:var(--ink-3);font-weight:400">S-au îmbunătățit</h3>${better.length ? `<ul class="chglist">${better.map(item).join('')}</ul>` : '<p class="muted">Nicio linie cu peste 5 puncte mai mult.</p>'}</div></div>
+      <p class="note" style="margin:12px 0 0">față de ${esc(prevName())} · doar linii cu cel puțin ${minPass} de treceri pe zi și o diferență de cel puțin ${thr} puncte</p>`
+    : `<p class="muted" style="margin:0">Nicio linie cu destule treceri nu s-a schimbat cu mai mult de ${thr} puncte față de ${esc(prevName())}.</p>`;
+}
+
+// ——— starea datelor ———
+function renderData() {
+  if (!P) return;
+  const out = [], li = (tone, html) => `<li><span class="dot ${tone}" aria-hidden="true"></span><span>${html}</span></li>`;
+  const co = P.collector;
+  if (co?.last_run) {
+    const age = (Date.now() - new Date(co.last_run).getTime()) / 60000;
+    const tone = age > 30 ? 'bad' : age > 5 || co.ok_pct_24h < 90 ? 'early' : 'good';
+    out.push(li(tone, `<b>Colectarea pozițiilor</b> ${age > 30 ? `s-a oprit: ultima colectare la ${timeRO(co.last_run)}` : `merge: ultima colectare ${age < 1.5 ? 'acum un minut' : `acum ${plural(Math.round(age), 'minut', 'minute')}`}`}. În ultimele 24 de ore, ${pct0(co.ok_pct_24h)} din ${plural(co.runs_24h, 'interogare', 'interogări')} au primit date; restul au primit de la sursă un răspuns gol sau tăiat și se reiau la următoarea (câteva secunde).`));
+  } else {
+    out.push(li('bad', '<b>Colectarea pozițiilor</b> nu a rulat în ultimele 24 de ore.'));
+  }
+  const J = P.jobs || [], failed = J.filter((j) => j.status !== 'succeeded');
+  if (J.length) {
+    const lastEnd = J.reduce((a, j) => (j.end && (!a || j.end > a) ? j.end : a), null);
+    out.push(li(failed.length ? 'bad' : 'good', failed.length
+      ? `<b>Calculele de noapte:</b> nu au mers ${failed.map((j) => esc(JOBS[j.job] || j.job)).join(', ')}. Cifrele pentru ziua de ieri pot lipsi sau fi incomplete.`
+      : `<b>Calculele de noapte</b> au mers toate (${J.map((j) => esc(JOBS[j.job] || j.job)).join(', ')}); ultimul s-a încheiat ${dateRO(lastEnd) === TGM.todayRO() ? 'azi' : esc(dayLabel(dateRO(lastEnd)))} la ${timeRO(lastEnd)}.`));
+  }
+  const fa = feedAlert();
+  if (fa) out.push(li('early', `<b>Sursa GPS a operatorului</b> trimite pozițiile la timp (una la ${int(fa.last.interval_p50_s)} secunde, de la ${plural(fa.last.vehicles, 'autobuz', 'autobuze')}), dar din ${esc(dayLabel(fa.firstBad.service_date))} fără linie, cursă, viteză și direcție pentru aproape toate pozițiile${fa.good ? ` (pe ${esc(dayLabel(fa.good.service_date))}: ${pct0(fa.good.pct_route)})` : ''}. Cursele le stabilim noi din traseu și orar, iar viteza din poziții.`));
+  else if ((P.feed || []).length) { const l = P.feed[P.feed.length - 1]; out.push(li('good', `<b>Sursa GPS a operatorului</b> trimite o poziție la ${int(l.interval_p50_s)} secunde, de la ${plural(l.vehicles, 'autobuz', 'autobuze')}; ${pct0(l.pct_route)} din poziții au linia și cursa.`)); }
+  const K = P.kpis, tr = P.trips;
+  if (K?.acoperire_gps?.value != null) out.push(li(K.acoperire_gps.value >= 95 ? 'good' : 'early', `<b>${pct0(K.acoperire_gps.value)} din cursele din orar</b> au fost văzute prin GPS${tr ? `; ${plural(tr.unobserved_day, 'cursă nu apare', 'curse nu apar')} deloc, în fiecare zi` : ''}. Pentru ele nu putem spune nici dacă au circulat, nici dacă au întârziat.`));
+  if (P.days_excluded?.length) out.push(li('info', `Zile excluse din cifre: ${P.days_excluded.map((d) => esc(dayLabel(d))).join(', ')} – colectarea noastră a mers sub 90% din program.`));
+  $('dataChecks').innerHTML = out.join('');
+  const F = P.feed || [];
+  $('feedTable').innerHTML = F.length ? `<caption class="sr">Sursa GPS pe zile</caption>
+    <thead><tr><th scope="col">Ziua</th><th scope="col" class="num">Poziții</th><th scope="col" class="num">Autobuze</th><th scope="col" class="num">Cu linie și cursă</th><th scope="col" class="num">Cu viteză</th><th scope="col" class="num">Interval tipic</th><th scope="col" class="num">1 din 10 peste</th></tr></thead>
+    <tbody>${[...F].reverse().map((f) => `<tr><th scope="row">${esc(dayLabel(f.service_date))}</th><td class="num">${int(f.positions)}</td><td class="num">${int(f.vehicles)}</td>
+      <td class="num">${f.pct_route < 10 ? `<span class="er">${dec(f.pct_route, 1, 1)}%</span>` : `${dec(f.pct_route, 1, 1)}%`}</td><td class="num">${dec(f.pct_speed, 1, 1)}%</td>
+      <td class="num">${int(f.interval_p50_s)} s</td><td class="num">${int(f.interval_p90_s)} s</td></tr>`).join('')}</tbody>`
+    : '<tbody><tr><td class="muted">Pozițiile brute se păstrează 3 zile; tabelul se completează în fiecare noapte.</td></tr></tbody>';
+}
+
+// ——— metodologie și încredere ———
+function renderMethod() {
+  const rows = [
+    ['La timp în stații', 'O trecere e la timp dacă autobuzul pleacă din stație între 1 minut mai devreme și 3 minute mai târziu decât scrie în orar. Ca în Raport și în Punctualitate.'],
+    ['Curse confirmate complet', 'Cursele din orar văzute prin GPS în cel puțin 80% din stații. O cursă nevăzută nu e socotită anulată: poate fi un autobuz fără GPS.'],
+    ['Pleacă târziu din capăt / întârzie pe drum', 'Pentru cursele văzute de la una din primele două stații până la una din ultimele două: întârzierea la plecare și la sosire. Ajunge târziu = peste 3 minute la ultima stație. A plecat târziu = peste 3 minute la prima stație văzută. „Ar ajunge la timp plecând la oră”: cursele întârziate la care întârzierea adunată pe drum, singură, e sub 3 minute.'],
+    ['Timp pentru pauze la capete', 'Din autobuzele care au făcut curse în ora respectivă, cât timp rămâne după ce parcurg traseul: (autobuze în cursă − autobuze necesare la viteza reală) ÷ autobuze în cursă. Necesare la viteza reală = câte curse sunt în desfășurare deodată după orar, înmulțit cu cât durează de fapt cursele față de orar.'],
+    ['Timp pierdut în trafic', 'Pe fiecare porțiune dintre două stații: cât durează în fiecare interval orar, față de același drum dimineața devreme, când e liber (reper stabil pe ultimele 28 de zile). Include și opririle mai lungi în stațiile aglomerate.'],
+    ['Km fără călători', 'Km din GPS în afara curselor: drumuri la și de la autobază, mutări între linii și curse pe care nu le-am putut potrivi cu orarul.'],
+    ['Coridorul central', 'Porțiunile dintre stații de pe traseul proiectului cu benzi dedicate (Piața Victoriei – Piața Trandafirilor – str. Revoluției, apoi spre 22 Decembrie 1989). Durata = suma duratelor medii pe porțiuni, în fiecare interval orar.'],
+    ['Bani', 'Cost pe km: implicit 9,24 lei, valoarea din contractul de delegare din 2019 (art. 9.1). Cost pe oră-autobuz: dacă nu e dat, costul pe km × viteza comercială. Estimări de ordin de mărime, ca să se vadă unde merită efortul.'],
+    ['Zile', 'Zilele în care colectarea noastră a mers sub 90% din program nu intră. Totul se calculează în fiecare noapte pentru ziua de ieri.'],
+  ];
+  $('method').innerHTML = `<dl>${rows.map(([t, d]) => `<dt>${esc(t)}</dt><dd>${esc(d)}</dd>`).join('')}</dl>`;
+}
+function renderTrust() {
+  const K = P.kpis, n = nd(), p = [];
+  p.push(`<b>Cât de sigure sunt cifrele.</b> ${plural(n, 'zi', 'zile')} cu date. ${pct0(K.acoperire_gps?.value)} din cursele din orar au fost văzute prin GPS; ${pct0(K.punctualitate?.coverage)} din trecerile prin stații au putut fi verificate. ${n < 14 ? 'Cu mai puțin de două săptămâni de date, diferențele mici de la o zi la alta nu înseamnă încă o tendință.' : ''}`);
+  p.push('Ca și restul rapoartelor, cifrele sunt pentru uz intern până la validarea metodologiei cu Transport Local.');
+  $('trust').innerHTML = p.map((x) => `<p>${x}</p>`).join('');
+}
+
+// ——— pornire ———
+function init() {
+  document.querySelectorAll('.page-head .seg button').forEach((b) => { b.onclick = () => { if (mode === b.dataset.p) return; mode = b.dataset.p; load(); }; });
+  $('costKm').addEventListener('change', (e) => onCostInput('km', e.target));
+  $('costHour').addEventListener('change', (e) => onCostInput('hour', e.target));
+  $('costReset').onclick = () => { costMem = {}; saveCosts(costMem); renderMoney(); renderActions(); renderCorridor(); $('costKm').focus(); };
+  TGM.printOpensDetails();
+  TGM.redrawOnResize(() => P?.kpis && renderBuffer());
+  TGM.rpc('routes_overview').then((rows) => { routesMeta = Object.fromEntries(rows.map((x) => [x.route_id, x])); }).catch(() => {}).finally(load);
+}
+init();
+</script>
+</body>
+</html>
