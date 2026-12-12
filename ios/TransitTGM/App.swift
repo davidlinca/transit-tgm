@@ -30,8 +30,9 @@ struct TransitTGMApp: App {
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active {
                         if app.tab == .map { live.start() }
+                        if app.tab == .nearby { location.start() }   // „Aproape” reia locația la revenire
                         Task { await catalog.load() }            // reîncearcă dacă prima pornire a fost fără internet
-                    } else { live.stop(); location.stop() }
+                    } else { live.stop(); location.stopAll() }
                 }
                 .onChange(of: app.tab, initial: true) { _, tab in
                     if tab == .map { live.start() } else { live.stop() }

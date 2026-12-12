@@ -4,8 +4,10 @@ import CoreLocation
 
 /// Stratul stațiilor și al liniei alese:
 /// - traseul liniei alese (DOAR sensul ales), sub tot;
-/// - stațiile orașului ca pini plini, cu contrast mare (ca în Londra), DEASUPRA autobuzelor – un autobuz oprit în
-///   stație nu acoperă stația, iar pinul se vede și se apasă ușor; numele de la zoom 15,5;
+/// - stațiile orașului pe niveluri (12 dec, „să nu încărcăm harta”): de departe nimic; de la zoom 13,5 puncte mici
+///   (alb cu inel închis); de aproape (≥ 16,5) pinul plin cu autobuz, ca în Londra; numele de la zoom 16.
+///   Pe harta obișnuită stau SUB autobuzele plate (un autobuz oprit în stație rămâne lizibil); zona de apăsare rămâne
+///   mare (MapTap, 64 pt), oricât de mic e punctul;
 /// - stațiile liniei alese ca puncte pe traseu (capetele mai mari);
 /// - stația aleasă: pin înalt, ca să vezi clar ce ai apăsat.
 final class StopLayer {
@@ -35,6 +37,7 @@ final class StopLayer {
         style.addSource(MLNShapeSource(identifier: "stops", shape: nil, options: nil))
         style.addSource(MLNShapeSource(identifier: "sel-stop", shape: nil, options: nil))
         style.setImage(BusSprite.stopPin(dark: env.darkMap), forName: "stop-pin")
+        style.setImage(BusSprite.stopDot(dark: env.darkMap), forName: "stop-dot")
         style.setImage(BusSprite.stopPinSelected(dark: env.darkMap), forName: "stop-pin-selected")
     }
 
@@ -43,23 +46,31 @@ final class StopLayer {
         guard let stopSrc = style.source(withIdentifier: "stops"), let lsSrc = style.source(withIdentifier: "line-stops") else { return }
         let zoom = MapEnv.zoom
         let dark = env.darkMap
+        let small = MLNSymbolStyleLayer(identifier: "stop-dot", source: stopSrc)
+        small.iconImageName = NSExpression(forConstantValue: "stop-dot")
+        small.iconScale = zoom([13.5: 0.6, 15: 0.8, 16.5: 1.0])
+        small.iconPitchAlignment = NSExpression(forConstantValue: "viewport")
+        MapEnv.floating(small)
+        small.minimumZoomLevel = 13.5
+        small.maximumZoomLevel = 16.5
+        style.addLayer(small)
         let dot = MLNSymbolStyleLayer(identifier: "stop-pin", source: stopSrc)
         dot.iconImageName = NSExpression(forConstantValue: "stop-pin")
-        dot.iconScale = zoom([13: 0.36, 14: 0.5, 15.5: 0.75, 17: 0.95, 19: 1.1])
+        dot.iconScale = zoom([16.5: 0.75, 18: 0.95, 19: 1.1])
         dot.iconPitchAlignment = NSExpression(forConstantValue: "viewport")
         MapEnv.floating(dot)
-        dot.minimumZoomLevel = 13
+        dot.minimumZoomLevel = 16.5
         style.addLayer(dot)
         let stopName = MLNSymbolStyleLayer(identifier: "stop-name", source: stopSrc)
         stopName.text = NSExpression(forKeyPath: "name")
         stopName.textFontNames = NSExpression(forConstantValue: ["Noto Sans Bold"])
-        stopName.textFontSize = zoom([15.5: 11.5, 18: 13.5])
+        stopName.textFontSize = zoom([16: 11.5, 18: 13.5])
         stopName.textOffset = NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: 0, dy: 1.6)))
         stopName.textAnchor = NSExpression(forConstantValue: "top")
         stopName.textColor = NSExpression(forConstantValue: dark ? UIColor.white : UIColor(hex: "#111111")!)
         stopName.textHaloColor = NSExpression(forConstantValue: dark ? UIColor.black : UIColor.white)
         stopName.textHaloWidth = NSExpression(forConstantValue: 2)
-        stopName.minimumZoomLevel = 15.5
+        stopName.minimumZoomLevel = 16
         style.addLayer(stopName)
 
         for (id, end) in [("line-stop-dot", false), ("line-stop-end", true)] {    // capetele de linie: puncte mai mari

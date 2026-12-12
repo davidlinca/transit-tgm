@@ -12,6 +12,8 @@ final class FollowLayer {
     private var drawn: String?
     private var stopAlong: (key: String, along: Double?)?
     private var routeKey: String?
+    /// Drumul rămas până la stația ta (pentru ruta care pulsează), sau nil.
+    private(set) var pulseRange: (key: String, shapeID: String, from: Double, to: Double)?
 
     init(env: MapEnv) { self.env = env }
 
@@ -57,7 +59,7 @@ final class FollowLayer {
         style.addLayer(eta)
     }
 
-    func reset() { drawn = nil; routeKey = nil; stopAlong = nil }
+    func reset() { drawn = nil; routeKey = nil; stopAlong = nil; pulseRange = nil }
 
     // MARK: O dată pe secundă
     /// Întoarce punctele de încadrat (traseul rămas, autobuzul și stația) sau nil dacă nu urmărim spre o stație.
@@ -67,6 +69,7 @@ final class FollowLayer {
               let routeSrc = style.source(withIdentifier: "follow-route") as? MLNShapeSource,
               let aheadSrc = style.source(withIdentifier: "follow-ahead") as? MLNShapeSource,
               let stopSrc = style.source(withIdentifier: "follow-stop") as? MLNShapeSource else { return nil }
+        pulseRange = nil
         guard let id = app.selectedVehicleID, let v = live.vehicles[id],
               let pose = live.motion.pose(id, now: now) else {
             if drawn != nil {
@@ -119,6 +122,7 @@ final class FollowLayer {
                 }
                 remaining = max(0, left)
                 ahead = shape.slice(from: pos.along, to: sa)
+                if left > 30 { pulseRange = (id + "|" + key, pos.shapeID, pos.along, sa) }
             }
         }
         // fără traseu (ocol, cursă nepotrivită): doar stația și bula, fără linia „rămasă”

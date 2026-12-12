@@ -8,7 +8,7 @@ enum MapTap {
     enum Target { case bus(String, CLLocationCoordinate2D), stop(Platform), followStop }
     enum Kind: Equatable { case stop, bus }
 
-    static let stopLayers: Set<String> = ["stop-pin", "stop-name", "sel-stop-pin", "line-stop-dot", "line-stop-end", "line-stop-name"]
+    static let stopLayers: Set<String> = ["stop-dot", "stop-pin", "stop-name", "sel-stop-pin", "line-stop-dot", "line-stop-end", "line-stop-name"]
     static let followLayers: Set<String> = ["follow-eta", "follow-stop-dot"]
     static let busLayers: Set<String> = ["bus-icon", "bus-color"]
     static let badgeLayers: Set<String> = ["bus-badge"]
@@ -47,7 +47,7 @@ enum MapTap {
         if let fs = env.app.followStop, !map.visibleFeatures(in: rect, styleLayerIdentifiers: followLayers).isEmpty {
             offerStop(dist(.init(latitude: fs.platform.lat, longitude: fs.platform.lon)), .followStop)
         }
-        // cel mai apropiat autobuz (după centrul machetei, acolo unde e DESENAT – cu ocolirea; insigna e pe acoperiș)
+        // cel mai apropiat autobuz (după centrul lui, acolo unde e DESENAT – cu ocolirea; numărul e pe el)
         var nearBus: (d: CGFloat, target: Target)?
         func offerBus(_ d: CGFloat, _ t: Target) { if nearBus == nil || d < nearBus!.d { nearBus = (d, t) } }
         func busAt(_ id: String) -> CLLocationCoordinate2D? { buses.displayed[id] ?? env.live.motion.pose(id, now: now)?.coordinate }

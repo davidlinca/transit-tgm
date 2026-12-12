@@ -1,42 +1,57 @@
 import Foundation
 import CoreLocation
 
-/// Motorul de mișcare nativ (v3, 8 dec seara) – principiile Uber/Gojek:
-/// - fiecare poziție GPS e proiectată pe traseul liniei (toleranță 60 m) → distanța parcursă pe traseu;
-/// - redăm momentul „acum − întârziere” (q80 interval + q80 latență + 1 s, între 8 și 22 s, pe vehicul), deci
-///   între două poziții reale autobuzul merge pe stradă, nu taie colțuri și nu trece prin clădiri;
-/// - dacă următoarea poziție întârzie, continuă cu viteza lui și frânează lin (max 150 m);
-/// - nu merge niciodată înapoi; recuperează cu cel mult 18 m/s (după o înghețare a sursei); salt mare (> 600 m înainte,
-///   > 300 m înapoi) sau alt traseu → mutare directă;
-/// - fără traseu (ocol, garaj): linie dreaptă între poziții.
-/// Calcul în două viteze: `tick` o dată pe secundă (keyframe: unde e acum și unde va fi peste 1 s),
-/// `pose` la fiecare cadru (doar interpolare + citirea punctului de pe traseu – foarte ieftin).
+/// Motorul de mișcare nativ – v4 (12 dec): autobuzul e desenat unde e ACUM, nu unde era acum 20 de secunde.
+///
+/// De ce: v3 reda intenționat momentul „acum − 8…22 s” (ca să interpoleze lin între pozițiile GPS, care vin la 12–21 s).
+/// David, în oraș (11 dec): autobuzul era în fața lui, dar pe hartă el apărea cu ~200 m înaintea autobuzului. Reluat
+/// pe toate cursele din 11 dec (199.451 de poziții) și verificat pe 10 dec (o zi pe care nu am reglat nimic):
+/// în mers, autobuzul era desenat tipic cu 127 m în URMĂ (1 din 10 momente: peste 217 m), la apropierea de stație 140 m.
+///
+/// Acum (now-casting, ca la Uber): din ultima poziție GPS proiectată pe traseu, filtrul Kalman dă poziția și viteza;
+/// estimăm unde e autobuzul în momentul desenării și îl ducem lin acolo:
+/// - viteza estimată × 0,9 (prudență: un autobuz frânează mai des decât accelerează);
+/// - POARTA: nu e desenat trecut de următoarea stație până nu o confirmă o poziție GPS; spre ea frânează lin
+///   (1,5 m/s²) și oprește exact la stație – „a trecut de stația mea pe hartă, dar autobuzul nu a ajuns” nu mai apare;
+/// - orizont de 30 s (Economie 45 s): după, rămâne pe loc (poziție veche – se vede în pastilă și în bula lui);
+/// - afișarea urmează estimarea printr-un „arc” amortizat critic (ω = 1,2/s; accelerație ≤ 3, frânare ≤ 5 m/s²),
+///   niciodată înapoi; recuperarea după o înghețare a sursei rămâne plafonată (≤ 18 m/s sau 1,6 × viteza lui);
+///   salt mare (> 600 m înainte, > 300 m înapoi) sau alt traseu → mutare directă;
+/// - fără traseu (ocol, garaj): alunecare spre ultima poziție reală, fără estimare.
+/// Rezultat pe aceleași date (10 și 11 dec): eroarea tipică în mers 127 → 35 m, 1 din 10 momente 217 → 110 m,
+/// la apropierea de stație 140 → 30 m, „trecut de stație” 0,01% din momente, smucituri p99 7,4 → 4,9 m/s².
+/// Încercate și lăsate deoparte (măsurat, nu ajută): plecare estimată din stație (mai multe salturi), corecție înapoi
+/// (~1,5 km de mers înapoi pe oră pe autobuz), alt reglaj al filtrului Kalman (la 12–21 s între poziții nu contează).
+///
+/// Calcul în două viteze: `tick` o dată pe secundă (keyframe: unde e acum și unde va fi peste 1 s – arcul integrat în
+/// 21 de pași), `pose` la fiecare cadru (doar interpolare + citirea punctului de pe traseu – foarte ieftin).
 final class MotionEngine {
     struct Pose { let coordinate: CLLocationCoordinate2D; let bearing: Double? }
 
-    private struct Fix { let t: TimeInterval; let lat: Double; let lon: Double; let along: Double? }
     private final class Track {
-        var fixes: [Fix] = []
-        var intervals: [Double] = []
-        var latencies: [Double] = []
-        var lag: Double = 15
+        var count = 0
         var shapeID: String?
+        var lastT: TimeInterval = 0                 // ora GPS a ultimei poziții
+        var lastLat = 0.0, lastLon = 0.0            // ultima poziție brută
+        var lastAlong: Double?                      // pe traseu (m), fără zgomotul GPS „înapoi”; nil = în afara traseului
+        var gate: Double?                           // următoarea stație neconfirmată (m pe traseu)
         // Filtru Kalman pe distanța de-a lungul traseului (stare: poziție s, viteză v; covarianța P)
         var kT: TimeInterval?
-        var kS: Double = 0, kV: Double = 0
-        var p11: Double = 0, p12: Double = 0, p22: Double = 0
+        var kS = 0.0, kV = 0.0
+        var p11 = 0.0, p12 = 0.0, p22 = 0.0
     }
-    /// Parametrii filtrului, aleși pe date reale (9 dec, 27.324 de predicții din ultimele 2 ore, toate liniile):
-    /// zgomotul de accelerație q = 6, zgomotul GPS r = 16 m² (≈ 4 m), frânare cu τ = 30 s, maxim 150 m.
-    /// Eroarea poziției prezise 5–60 s înainte: mediana 32,1 → 28,0 m, p90 119 → 97 m, media 47,5 → 40,4 m
-    /// față de metoda veche (viteza din ultimele două poziții, frânare cu τ = 8 s).
-    private static let kQ = 6.0, kR = 16.0, brakeTau = 30.0
+    /// Parametrii filtrului (9 dec, 27.324 de predicții reale): zgomotul de accelerație q = 6, zgomotul GPS r = 16 m².
+    private static let kQ = 6.0, kR = 16.0
+    /// Parametrii estimării (12 dec, aleși pe 11 dec, verificați pe 10 dec – vezi sus).
+    static let speedFactor = 0.9, stopBrake = 1.5, spring = 1.2, maxAccel = 3.0, maxDecel = 5.0
+
     /// Segmentul de 1 s pe care îl parcurge autobuzul pe ecran.
     private struct Keyframe {
         let shapeID: String?
         let t0: TimeInterval
         let a0: Double, a1: Double                       // pe traseu (m)
         let c0: CLLocationCoordinate2D, c1: CLLocationCoordinate2D   // fără traseu
+        let v: Double                                    // viteza afișată la sfârșitul secundei (starea arcului)
         /// Durează 1,05 s, nu 1 s: timerul de 1 Hz mai întârzie câteva zeci de ms, iar autobuzele stăteau pe loc în
         /// golul ăsta (o mică sacadare la fiecare secundă). Diferența de viteză (5%) se recuperează la fiecare tick.
         func u(_ now: TimeInterval) -> Double { min(1, max(0, (now - t0) / 1.05)) }
@@ -46,8 +61,8 @@ final class MotionEngine {
     private var tracks: [String: Track] = [:]
     private var frames: [String: Keyframe] = [:]
     private var snapNext = true
-    /// Cât de în urmă redăm, maxim (s). În Economie pozițiile vin la 20 s, deci mai mult.
-    var maxLag: Double = 22
+    /// Cât estimăm înainte fără poziție nouă (s). În Economie pozițiile vin la 20 s, deci mai mult.
+    var horizon: Double = 30
 
     init(shapes: ShapeStore) { self.shapes = shapes }
 
@@ -55,34 +70,43 @@ final class MotionEngine {
     func update(id: String, lat: Double, lon: Double, shapeID: String?, gpsTime: Date, receivedAt: Date) {
         let tr = tracks[id] ?? { let x = Track(); tracks[id] = x; return x }()
         let sid = shapeID.flatMap { shapes.shapes[$0] != nil ? $0 : nil }
-        if tr.shapeID != sid {                                         // altă cursă / alt traseu
+        if tr.shapeID != sid {                                         // altă cursă / alt traseu: de la zero pe el
             tr.shapeID = sid
             tr.kT = nil
-            tr.fixes = tr.fixes.last.map { [Fix(t: $0.t, lat: $0.lat, lon: $0.lon, along: project(sid, $0.lat, $0.lon, near: nil))] } ?? []
+            tr.lastAlong = tr.count > 0 ? project(sid, tr.lastLat, tr.lastLon, near: nil) : nil
+            tr.gate = tr.lastAlong.flatMap { a in sid.flatMap { shapes.nextStop($0, after: a + 3) } }
         }
         let t = gpsTime.timeIntervalSince1970
-        if let last = tr.fixes.last {
-            guard t > last.t + 0.5 else { return }                     // aceeași poziție, primită din nou
-            tr.intervals.append(t - last.t); if tr.intervals.count > 20 { tr.intervals.removeFirst() }
+        if tr.count > 0, t <= tr.lastT + 0.5 { return }                // aceeași poziție, primită din nou
+        tr.count += 1
+        tr.lastT = t; tr.lastLat = lat; tr.lastLon = lon
+        guard let sid, let a = project(sid, lat, lon, near: tr.lastAlong) else {
+            tr.lastAlong = nil; tr.kT = nil; tr.gate = nil             // în afara traseului (> 60 m): linie dreaptă
+            return
         }
-        tr.latencies.append(max(0, receivedAt.timeIntervalSince1970 - t)); if tr.latencies.count > 20 { tr.latencies.removeFirst() }
-        var along = project(sid, lat, lon, near: tr.fixes.last?.along)
-        if let a = along { kalman(tr, t: t, z: a) }
-        if let a = along, let p = tr.fixes.last?.along, a < p, p - a < 300 { along = p }   // zgomot GPS înapoi → pe loc
-        tr.fixes.append(Fix(t: t, lat: lat, lon: lon, along: along))
-        if tr.fixes.count > 12 { tr.fixes.removeFirst(tr.fixes.count - 12) }
-        let target = min(maxLag, max(8, Self.q80(tr.intervals, fallback: 12) + Self.q80(tr.latencies, fallback: 3) + 1))
-        tr.lag += (target - tr.lag) * 0.2
+        kalman(tr, t: t, z: a)
+        var held = a
+        if let p = tr.lastAlong, a < p, p - a < 300 { held = p }       // zgomot GPS înapoi → pe loc
+        tr.lastAlong = held
+        tr.gate = shapes.nextStop(sid, after: held + 3)               // stația asta e confirmată → poarta trece mai departe
     }
 
     /// Schimbă doar traseul (din `vehicles_live`), fără poziție nouă.
     func setShape(id: String, shapeID: String?) {
-        guard let tr = tracks[id], let last = tr.fixes.last else { return }
-        update(id: id, lat: last.lat, lon: last.lon, shapeID: shapeID, gpsTime: Date(timeIntervalSince1970: last.t), receivedAt: Date())
+        guard let tr = tracks[id], tr.count > 0 else { return }
+        update(id: id, lat: tr.lastLat, lon: tr.lastLon, shapeID: shapeID, gpsTime: Date(timeIntervalSince1970: tr.lastT), receivedAt: Date())
     }
 
     func remove(id: String) { tracks[id] = nil; frames[id] = nil }
     func resync() { snapNext = true }
+
+    /// Cât de veche e ultima poziție GPS a autobuzului (s) – pentru diagnostic.
+    func dataAge(_ id: String, now: TimeInterval) -> TimeInterval? { tracks[id].map { now - $0.lastT } }
+    /// Cât e desenat înaintea ultimei poziții GPS (m pe traseu) – pentru diagnostic.
+    func lead(_ id: String, now: TimeInterval) -> Double? {
+        guard let tr = tracks[id], let a = tr.lastAlong, let pos = along(id, now: now), pos.shapeID == tr.shapeID else { return nil }
+        return pos.along - a
+    }
 
     private func project(_ sid: String?, _ lat: Double, _ lon: Double, near: Double?) -> Double? {
         guard let sid, let shape = shapes.shapes[sid] else { return nil }
@@ -92,7 +116,7 @@ final class MotionEngine {
     }
 
     /// Kalman 1D cu viteză constantă (ca la Uber: „Kalman filtering” peste poziții rare și zgomotoase):
-    /// netezește saltul GPS și dă o viteză mai bună pentru estimarea dintre poziții (dead reckoning).
+    /// netezește saltul GPS și dă viteza pentru estimare (dead reckoning).
     /// Poziție suspectă (inovație > 4σ) → o credem de 10 ori mai puțin, nu o aruncăm.
     private func kalman(_ tr: Track, t: TimeInterval, z: Double) {
         let q = Self.kQ, r0 = Self.kR
@@ -118,42 +142,91 @@ final class MotionEngine {
         tr.kT = t
     }
 
+    // MARK: - Estimarea „acum”
+    /// Unde estimăm că e autobuzul pe traseu la momentul `t` (m).
+    private func estimate(_ tr: Track, _ t: TimeInterval, length: Double) -> Double {
+        guard let s = tr.lastAlong else { return 0 }
+        let fresh = tr.kT.map { abs($0 - tr.lastT) < 0.5 } ?? false
+        // pornim din poziția filtrată, dar niciodată în urma ultimei poziții reale, cel mult 15 m înaintea ei
+        // și niciodată dincolo de stația neconfirmată
+        let s0 = min(fresh ? min(s + 15, max(s, tr.kS)) : s, tr.gate ?? .infinity)
+        let v = fresh ? max(0, tr.kV) * Self.speedFactor : 0
+        let dt = min(max(0, t - tr.lastT), horizon)
+        guard v >= 0.3 else { return min(s0, length) }
+        let p: Double
+        if let g = tr.gate {
+            p = Self.brakeInto(stop: g, from: s0, speed: v, dt: dt, brake: Self.stopBrake)
+        } else if let sid = tr.shapeID, shapes.hasStops(sid) {
+            p = s0 + v * dt                                              // după ultima stație: viteză constantă
+        } else {
+            p = s0 + v * 30 * (1 - exp(-dt / 30))                        // stațiile încă necunoscute: frânare prudentă
+        }
+        return min(p, length)
+    }
+
+    /// Viteză constantă, apoi frânare lină (`brake` m/s²) ca să oprească exact la stația `g`; niciodată dincolo de ea.
+    static func brakeInto(stop g: Double, from s0: Double, speed v: Double, dt: Double, brake b0: Double) -> Double {
+        let gap = g - s0
+        guard gap > 0, v > 0 else { return min(s0, g) }
+        var b = b0, bd = v * v / (2 * b0)
+        if gap < bd { b = v * v / (2 * gap); bd = gap }                 // prea aproape pentru frânarea obișnuită
+        let tb = (gap - bd) / v
+        if dt <= tb { return s0 + v * dt }
+        let tau = min(dt - tb, v / b)
+        return min(g, s0 + v * tb + v * tau - 0.5 * b * tau * tau)
+    }
+
     // MARK: - O dată pe secundă
     func tick(now date: Date = Date()) {
         let now = date.timeIntervalSince1970, snap = snapNext
         snapNext = false
         for (id, tr) in tracks {
-            guard let last = tr.fixes.last else { continue }
-            let t = snap ? last.t : now + 1 - tr.lag
+            guard tr.count > 0 else { continue }
             let prev = frames[id]
-            if let sid = tr.shapeID, let shape = shapes.shapes[sid], let target = alongAt(tr, t) {
-                var a0 = target, a1 = target
-                if !snap, let p = prev, p.shapeID == sid {
-                    a0 = p.a0 + (p.a1 - p.a0) * p.u(now)
-                    let gap = target - a0
-                    if gap >= -300 && gap <= 600 {
-                        a1 = max(target, a0)                                    // niciodată înapoi
-                        // Recuperare cu viteză de autobuz (9 dec seara, David: „nu încarcă, apoi boom se mișcă toate”).
-                        // Sursa de poziții îngheață de ~2 ori pe oră (măsurat: 17 înghețări ≥ 30 s în 24 h, 1–1,5 min,
-                        // pe la :20 și :50); la revenire toate autobuzele „știau” dintr-odată unde sunt și săreau până
-                        // la 300 m într-o secundă, toate deodată. Acum: cel mult 18 m/s (sau 1,6 × viteza lui).
-                        // Reluat pe pozițiile reale din cele două înghețări de azi (14:51, 15:21): autobuze care sar
-                        // în aceeași secundă 43 → 0–1, viteza maximă afișată 298 → 18–20 m/s, salturi peste 300 m
-                        // 31/16 → 14/2; în mers normal: identic în 99% din cadre.
-                        a1 = min(a1, a0 + max(18, 1.6 * max(0, tr.kV)))
-                    } else { a0 = target }
+            if let sid = tr.shapeID, let shape = shapes.shapes[sid], tr.lastAlong != nil {
+                let length = shape.length
+                // prima dată / după o pauză / alt traseu: direct la locul estimat, fără „recuperare” pe hartă
+                guard !snap, let k = prev, k.shapeID == sid else {
+                    let p = estimate(tr, now, length: length)
+                    let v = max(0, estimate(tr, now + 1, length: length) - p)
+                    let c = shape.point(at: p).0
+                    frames[id] = Keyframe(shapeID: sid, t0: now, a0: p, a1: p, c0: c, c1: c, v: v)
+                    continue
                 }
-                a1 = min(a1, shape.length)
-                frames[id] = Keyframe(shapeID: sid, t0: now, a0: a0, a1: a1, c0: shape.point(at: a0).0, c1: shape.point(at: a1).0)
+                var d = k.a0 + (k.a1 - k.a0) * k.u(now), vel = k.v, a0 = d
+                let cap = max(18, 1.6 * max(0, tr.kV)), w = Self.spring, h = 0.05
+                for i in 0..<21 {
+                    let t = now + Double(i) * h
+                    let p = estimate(tr, t, length: length)
+                    let vp = (estimate(tr, t + 0.2, length: length) - p) / 0.2
+                    let err = p - d
+                    if err > 600 || err < -300 { d = p; vel = vp; a0 = p; continue }   // salt mare: mutare directă
+                    let acc = min(Self.maxAccel, max(-Self.maxDecel, w * w * err + 2 * w * (vp - vel)))
+                    vel = min(cap, max(0, vel + acc * h))                // niciodată înapoi
+                    d += vel * h
+                    if let g = tr.gate, d > g, d > a0 { d = max(a0, g); vel = 0 }   // nu trece de stația neconfirmată
+                }
+                d = min(d, length)
+                frames[id] = Keyframe(shapeID: sid, t0: now, a0: a0, a1: d, c0: shape.point(at: a0).0, c1: shape.point(at: d).0, v: vel)
             } else {
-                let c1 = straightAt(tr, t)
-                var c0 = c1
+                // fără traseu: alunecă spre ultima poziție reală (cel mult 25 m/s; > 400 m → mutare directă)
+                let target = CLLocationCoordinate2D(latitude: tr.lastLat, longitude: tr.lastLon)
+                var c0 = target
                 if !snap, let p = prev, p.shapeID == nil {
                     let u = p.u(now)
                     c0 = CLLocationCoordinate2D(latitude: p.c0.latitude + (p.c1.latitude - p.c0.latitude) * u,
                                                 longitude: p.c0.longitude + (p.c1.longitude - p.c0.longitude) * u)
                 }
-                frames[id] = Keyframe(shapeID: nil, t0: now, a0: 0, a1: 0, c0: c0, c1: c1)
+                let mLon = 111_320 * cos(target.latitude * .pi / 180)
+                let dist = hypot((target.latitude - c0.latitude) * 111_320, (target.longitude - c0.longitude) * mLon)
+                var c1 = target
+                if dist > 400 { c0 = target }
+                else if dist > 25 {
+                    let f = 25 / dist
+                    c1 = CLLocationCoordinate2D(latitude: c0.latitude + (target.latitude - c0.latitude) * f,
+                                                longitude: c0.longitude + (target.longitude - c0.longitude) * f)
+                }
+                frames[id] = Keyframe(shapeID: nil, t0: now, a0: 0, a1: 0, c0: c0, c1: c1, v: 0)
             }
         }
         for id in frames.keys where tracks[id] == nil { frames[id] = nil }
@@ -185,7 +258,7 @@ final class MotionEngine {
     /// Viteza afișată în secunda asta (m/s) – harta își alege după ea de câte ori pe secundă redesenează.
     func speed(_ id: String) -> Double {
         guard let k = frames[id] else { return 0 }
-        if k.shapeID != nil { return abs(k.a1 - k.a0) }                 // keyframe-ul acoperă exact 1 s
+        if k.shapeID != nil { return abs(k.a1 - k.a0) }                 // keyframe-ul acoperă ~1 s
         let dy = (k.c1.latitude - k.c0.latitude) * 111_320
         let dx = (k.c1.longitude - k.c0.longitude) * 111_320 * cos(k.c0.latitude * .pi / 180)
         return hypot(dx, dy)
@@ -196,44 +269,4 @@ final class MotionEngine {
         guard let k = frames[id] else { return false }
         return k.u(now) < 1 && (k.a1 != k.a0 || k.c0.latitude != k.c1.latitude || k.c0.longitude != k.c1.longitude)
     }
-
-    // MARK: - Interpolare pe poziții reale
-    private func alongAt(_ tr: Track, _ t: TimeInterval) -> Double? {
-        let fx = tr.fixes
-        guard let last = fx.last, let la = last.along else { return nil }
-        if t >= last.t {
-            let dt = min(t - last.t, 60)
-            // viteza și poziția din filtrul Kalman (măsurat mai bun pe date reale, vezi sus); pornim din poziția reală
-            // și alunecăm în 3 s spre cea filtrată, ca să nu sară; frânare lină, cel mult 150 m fără poziție nouă
-            if let kt = tr.kT, abs(kt - last.t) < 0.5 {
-                let v = max(0, tr.kV)
-                let base = la + (max(la, tr.kS) - la) * min(1, dt / 3)    // niciodată înapoi
-                return base + min(150, v * Self.brakeTau * (1 - exp(-dt / Self.brakeTau)))
-            }
-            guard let prev = fx.dropLast().last(where: { $0.along != nil }), let pa = prev.along, last.t > prev.t else { return la }
-            let v = max(0, min(15, (la - pa) / (last.t - prev.t)))   // rezervă: viteza din ultimele două poziții (m/s)
-            return la + min(150, v * Self.brakeTau * (1 - exp(-min(dt, 30) / Self.brakeTau)))
-        }
-        guard let i = fx.lastIndex(where: { $0.t <= t }) else { return fx.first?.along }
-        let a = fx[i], b = fx[i + 1]
-        guard let aa = a.along, let ba = b.along else { return b.along ?? a.along }
-        return aa + (ba - aa) * Self.ease((t - a.t) / (b.t - a.t))
-    }
-
-    private func straightAt(_ tr: Track, _ t: TimeInterval) -> CLLocationCoordinate2D {
-        let fx = tr.fixes, last = fx.last!
-        if let i = fx.lastIndex(where: { $0.t <= t }), i + 1 < fx.count {
-            let a = fx[i], b = fx[i + 1], u = Self.ease((t - a.t) / (b.t - a.t))
-            return .init(latitude: a.lat + (b.lat - a.lat) * u, longitude: a.lon + (b.lon - a.lon) * u)
-        }
-        if let first = fx.first, t < first.t { return .init(latitude: first.lat, longitude: first.lon) }
-        return .init(latitude: last.lat, longitude: last.lon)
-    }
-
-    private static func q80(_ xs: [Double], fallback: Double) -> Double {
-        guard !xs.isEmpty else { return fallback }
-        let s = xs.sorted(); return s[min(s.count - 1, Int(Double(s.count) * 0.8))]
-    }
-    /// Ușoară accelerare la plecare și frânare la sosire.
-    private static func ease(_ x: Double) -> Double { let u = min(1, max(0, x)); return u * u * (3 - 2 * u) * 0.35 + u * 0.65 }
 }

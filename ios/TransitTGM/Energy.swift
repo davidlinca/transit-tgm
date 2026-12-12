@@ -5,9 +5,9 @@ import Observation
 ///
 /// | Mod      | Autobuzele se mută | Harta                      | Date                                | Locația ta                          |
 /// |----------|--------------------|----------------------------|-------------------------------------|-------------------------------------|
-/// | Economie | pași ≤ 2 pt, max 4/s | doar 2D, fără clădiri    | listă la 20 s, fără push; liste ×2  | hartă: oprită după 30 s; Aproape: la 100 m |
-/// | Normal   | pași ≤ 1 pt, max 20/s | 2D / 3D                  | push (~10 s) + listă la 30 s        | hartă: oprită după 2 min; Aproape: la 50 m |
-/// | Fluid    | pași ≤ 0,5 pt, max 60/s | 2D / 3D, 120 Hz la mișcare | push                                | ca la Normal                        |
+/// | Economie | pași ≤ 2 pt, max 4/s | 2D, fără undă pe rută    | listă la 20 s, fără push; liste ×2  | hartă: GPS 30 s după „locația mea”; Aproape: la 100 m |
+/// | Normal   | pași ≤ 1 pt, max 20/s (30/s cât trece unda pe rută) | 2D (3D în harta imersivă) | push (~10 s) + listă la 30 s | hartă: GPS cât e pe ecran; Aproape: la 50 m |
+/// | Fluid    | pași ≤ 0,5 pt, max 60/s | ca la Normal, 120 Hz la mișcare | push                           | ca la Normal                        |
 ///
 /// Telefonul încins (thermal „serious”) coboară un pas: Fluid → Normal, Normal → Economie.
 enum EnergyMode: String, CaseIterable, Identifiable {

@@ -28,7 +28,10 @@ targets:
         CFBundleDisplayName: Transit TGM
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
-        NSLocationWhenInUseUsageDescription: "Transit TGM folosește locația ca să-ți arate stațiile din apropiere. Locația rămâne pe telefon."
+        NSLocationWhenInUseUsageDescription: "Transit TGM folosește locația ca să-ți arate stațiile din apropiere și unde ești pe hartă față de autobuze. Locația rămâne pe telefon."
+        # „Locație aproximativă” aleasă de utilizator: pe hartă cerem precizie completă temporar (o dată pe sesiune)
+        NSLocationTemporaryUsageDescriptionDictionary:
+          HartaPrecisa: "Ca să vezi exact unde ești față de autobuz și stație. Locația rămâne pe telefon."
         ITSAppUsesNonExemptEncryption: false
         # modul Fluid: harta și autobuzele pot folosi 120 Hz pe ecranele ProMotion
         CADisableMinimumFrameDurationOnPhone: true

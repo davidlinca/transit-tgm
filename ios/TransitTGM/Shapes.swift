@@ -127,33 +127,78 @@ struct RouteShape {
 final class ShapeStore {
     private(set) var shapes: [String: RouteShape] = [:]
     private(set) var routeOf: [String: String] = [:]     // shape_id → route_id
+    /// Stațiile fiecărui traseu ca distanțe pe traseul DESENAT (m, crescător) – „poarta” estimării (12 dec): autobuzul
+    /// nu e desenat trecut de următoarea stație până nu o confirmă o poziție GPS. Calculate pe telefon, proiectând
+    /// peronul pe traseul aliniat la stradă (traseul GTFS de pe server are alte distanțe).
+    private(set) var stopsAlong: [String: [Double]] = [:]
 
     func shapes(forRoute id: String) -> [RouteShape] { routeOf.compactMap { $0.value == id ? shapes[$0.key] : nil } }
-    private let file = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appending(path: "shapes-v2.json")
+    private static let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+    private let file = ShapeStore.dir.appending(path: "shapes-v2.json")
+    private let stopsFile = ShapeStore.dir.appending(path: "shape-stops-v1.json")
 
     private struct Row: Decodable { let shape_id: String; let route_id: String?; let coords: [[Double]]?; let display_coords: [[Double]]? }
+    /// Ordinea stațiilor pe traseu (`gtfs_shape_stops`, 1.036 de rânduri) și peroanele (`stop_platforms`, 256) – ~60 KB.
+    private struct StopRow: Codable { let shape_id: String; let stop_sequence: Int; let platform_id: String? }
+    private struct PlatformRow: Codable { let platform_id: String; let lat: Double; let lon: Double }
+    private struct StopsCache: Codable { let stops: [StopRow]; let platforms: [PlatformRow] }
+    private var stopsCache: StopsCache?
 
     func load() async {
         if let data = try? Data(contentsOf: file), let rows = try? JSONDecoder().decode([Row].self, from: data) { apply(rows) }
+        if let data = try? Data(contentsOf: stopsFile), let c = try? JSONDecoder().decode(StopsCache.self, from: data) {
+            stopsCache = c; applyStops()
+        }
         let fresh = (try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
             .map { Date().timeIntervalSince($0) < 86_400 } ?? false
-        if fresh && !shapes.isEmpty { return }
-        var req = URLRequest(url: Config.supabaseURL.appending(path: "rest/v1/gtfs_shapes")
-            .appending(queryItems: [.init(name: "select", value: "shape_id,route_id,coords,display_coords")]))
+        if !(fresh && !shapes.isEmpty) {
+            if let data = await Self.get("gtfs_shapes", select: "shape_id,route_id,coords,display_coords"),
+               let rows = try? JSONDecoder().decode([Row].self, from: data) {
+                try? data.write(to: file)
+                apply(rows)
+            }
+        }
+        let stopsFresh = (try? stopsFile.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
+            .map { Date().timeIntervalSince($0) < 86_400 } ?? false
+        if !(stopsFresh && stopsCache != nil) {
+            if let s = await Self.get("gtfs_shape_stops", select: "shape_id,stop_sequence,platform_id"),
+               let p = await Self.get("stop_platforms", select: "platform_id,lat,lon"),
+               let stops = try? JSONDecoder().decode([StopRow].self, from: s),
+               let plats = try? JSONDecoder().decode([PlatformRow].self, from: p), !stops.isEmpty {
+                let c = StopsCache(stops: stops, platforms: plats)
+                try? JSONEncoder().encode(c).write(to: stopsFile)
+                stopsCache = c
+            }
+        }
+        applyStops()
+    }
+
+    private static func get(_ table: String, select: String) async -> Data? {
+        var req = URLRequest(url: Config.supabaseURL.appending(path: "rest/v1/" + table)
+            .appending(queryItems: [.init(name: "select", value: select)]))
         req.setValue(Config.supabaseKey, forHTTPHeaderField: "apikey")
         req.setValue("Bearer \(Config.supabaseKey)", forHTTPHeaderField: "Authorization")
         guard let (data, resp) = try? await URLSession.shared.data(for: req),
-              (resp as? HTTPURLResponse)?.statusCode == 200,
-              let rows = try? JSONDecoder().decode([Row].self, from: data) else { return }
-        try? data.write(to: file)
-        apply(rows)
+              (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return data
     }
 
-    /// Un traseu pus direct (testele unitare; fără rețea).
-    func add(_ id: String, _ shape: RouteShape, route: String? = nil) {
+    /// Un traseu pus direct (testele unitare; fără rețea), cu stațiile lui (m pe traseu), dacă vrem.
+    func add(_ id: String, _ shape: RouteShape, route: String? = nil, stops: [Double]? = nil) {
         shapes[id] = shape
         if let route { routeOf[id] = route }
+        if let stops { stopsAlong[id] = stops.sorted() }
     }
+
+    /// Prima stație de pe traseu strict după `along` (m) – nil dacă nu mai e niciuna sau nu știm stațiile.
+    func nextStop(_ shapeID: String, after along: Double) -> Double? {
+        guard let s = stopsAlong[shapeID], !s.isEmpty else { return nil }
+        var lo = 0, hi = s.count
+        while lo < hi { let m = (lo + hi) / 2; if s[m] <= along { lo = m + 1 } else { hi = m } }
+        return lo < s.count ? s[lo] : nil
+    }
+
+    func hasStops(_ shapeID: String) -> Bool { !(stopsAlong[shapeID]?.isEmpty ?? true) }
 
     private func apply(_ rows: [Row]) {
         var out: [String: RouteShape] = [:], routes: [String: String] = [:]
@@ -162,5 +207,28 @@ final class ShapeStore {
             if let rid = r.route_id { routes[r.shape_id] = rid }
         }
         shapes = out; routeOf = routes
+        applyStops()
+    }
+
+    /// Peronul fiecărei stații proiectat pe traseul desenat, în ordinea stațiilor: „prima trecere după stația
+    /// anterioară” (pe traseele în buclă o stradă poate fi parcursă de două ori). Peste 60 m de traseu → ignorată.
+    private func applyStops() {
+        guard let c = stopsCache, !shapes.isEmpty else { return }
+        let plat = Dictionary(c.platforms.map { ($0.platform_id, $0) }, uniquingKeysWith: { a, _ in a })
+        var out: [String: [Double]] = [:]
+        for (sid, rows) in Dictionary(grouping: c.stops, by: \.shape_id) {
+            guard let shape = shapes[sid] else { continue }
+            var prev = 0.0, list: [Double] = []
+            for r in rows.sorted(by: { $0.stop_sequence < $1.stop_sequence }) {
+                guard let pid = r.platform_id, let p = plat[pid] else { continue }
+                let pt = CLLocationCoordinate2D(latitude: p.lat, longitude: p.lon)
+                guard let a = shape.projectAhead(pt, from: max(0, prev - 30), maxDist: 60)
+                        ?? shape.project(pt).flatMap({ $0.dist <= 60 ? $0.along : nil }) else { continue }
+                list.append(a)
+                prev = max(prev, a)
+            }
+            out[sid] = list.sorted()
+        }
+        stopsAlong = out
     }
 }

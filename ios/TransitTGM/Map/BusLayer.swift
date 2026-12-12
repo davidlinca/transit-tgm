@@ -3,8 +3,10 @@ import MapLibre
 import CoreLocation
 
 /// Stratul autobuzelor: o sursă cu un punct pe autobuz (doar cele din ecran + margine), desenată din display link.
-/// - macheta 3D în stilul Uber (36 de direcții), colorată de hartă (mască SDF + `iconColor`); în modul 3D, aceeași
-///   machetă văzută din unghiul hărții înclinate (setul `bus3dt`) – nu mai sunt cutii ridicate (v3, 9 dec noaptea);
+/// - harta obișnuită (12 dec): autobuzul PLAT – cerc în culoarea liniei cu un „nas” spre direcția de mers și numărul
+///   liniei drept deasupra (de la zoom 14,5); de departe, doar puncte colorate. Se citește ușor, nu încarcă harta;
+/// - harta imersivă (3D, experimental, din Setări): macheta 3D în stilul Uber (36 de direcții), colorată de hartă
+///   (mască SDF + `iconColor`); înclinată, aceeași machetă văzută din unghiul hărții (setul `bus3dt`);
 /// - autobuzele nu se suprapun și arată cum stau de fapt (`Declutter`, după CONTURUL desenat al fiecăruia);
 /// - direcția: netezită, cu viteză limitată, fără întoarceri pe loc și fără pâlpâirea cadrelor (`BusHeading`);
 /// - numărul liniei pe acoperiș (imagine, nu text: textul se re-așează la fiecare mutare și costă procesor);
@@ -41,10 +43,13 @@ final class BusLayer {
     private(set) var maxVisibleSpeed: Double = 0      // m/s, cel mai rapid autobuz din ecran
     private(set) var animating = false                // se rotește / ocolește ceva chiar acum
     private(set) var dodging = 0                      // câte autobuze sunt deplasate
-    /// Macheta 3D (cadrele randate) dacă e în aplicație; altfel macheta văzută de sus; altfel cea desenată în cod.
-    private let use3DModel = BusSprite.has3DModel
-    private let useTilted = BusSprite.hasTiltedModel
-    private let useModel = BusSprite.hasModel
+    /// Harta imersivă: macheta 3D (cadrele randate) dacă e în aplicație, altfel cea văzută de sus.
+    /// Harta obișnuită: autobuzul plat (`BusSprite.flat`).
+    let immersive: Bool
+    private let use3DModel: Bool
+    private let useTilted: Bool
+    private let useModel: Bool
+    private var flat: Bool { !use3DModel && !useModel }
 
     /// Mărimea machetei pe ecran după zoom (aceleași valori ca în stil – și pentru ocolire).
     static let scaleStops: [Double: Double] = [11: 0.5, 14: 0.75, 16: 1.0, 18: 1.35]
@@ -71,8 +76,18 @@ final class BusLayer {
     static func declutterStrength(atZoom z: Double) -> Double { max(0, min(1, z - 14.5)) }
     /// Harta înclinată folosește setul văzut din unghiul ei (cu histerezis, ca să nu se schimbe la fiecare grad).
     static func wantsTilted(pitch: Double, threeD: Bool, shown: Bool) -> Bool { threeD && pitch >= (shown ? 42 : 48) }
+    /// Autobuzul plat: punct de ~10 pt de departe, cerc de ~25 pt cu numărul liniei de aproape (numărul de la 14,5).
+    static let flatScaleStops: [Double: Double] = [11: 0.42, 13: 0.55, 14: 0.75, 15: 0.9, 16.5: 1.0, 19: 1.15]
+    static let flatLabelMinZoom = 14.5
+    static func flatScale(atZoom z: Double) -> Double { interpolate(flatScaleStops, z) }
 
-    init(env: MapEnv) { self.env = env }
+    init(env: MapEnv, immersive: Bool = false) {
+        self.env = env
+        self.immersive = immersive
+        use3DModel = immersive && BusSprite.has3DModel
+        useTilted = immersive && BusSprite.hasTiltedModel
+        useModel = immersive && !BusSprite.has3DModel && BusSprite.hasModel
+    }
 
     // MARK: Straturi (sub stații)
     func installBody(_ style: MLNStyle) {
@@ -91,6 +106,21 @@ final class BusLayer {
         halo.circleStrokeWidth = NSExpression(forConstantValue: 1.5)
         halo.circlePitchAlignment = NSExpression(forConstantValue: "map")
         style.addLayer(halo)
+
+        if flat {
+            // autobuzul plat: o singură imagine pe culoare de linie, rotită (doar nasul se vede rotindu-se), culcată pe hartă
+            let l = MLNSymbolStyleLayer(identifier: "bus-icon", source: src)
+            l.iconImageName = NSExpression(forKeyPath: "icon")
+            l.iconRotation = NSExpression(forKeyPath: "rot")
+            l.iconRotationAlignment = NSExpression(forConstantValue: "map")
+            l.iconPitchAlignment = NSExpression(forConstantValue: "map")
+            l.iconScale = zoom(Self.flatScaleStops)
+            l.iconOpacity = NSExpression(forKeyPath: "opacity")
+            l.symbolSortKey = NSExpression(forKeyPath: "z")
+            MapEnv.floating(l)
+            style.addLayer(l)
+            return
+        }
 
         // două straturi cu aceleași puncte: culoarea liniei (masca SDF), apoi baza (alb, geamuri, umbre) deasupra
         for (id, key) in [("bus-color", "mask"), ("bus-icon", "icon")] {
@@ -117,13 +147,13 @@ final class BusLayer {
         let badge = MLNSymbolStyleLayer(identifier: "bus-badge", source: src)
         badge.iconImageName = NSExpression(forKeyPath: "badge")
         badge.iconAnchor = NSExpression(forConstantValue: "center")
-        badge.iconScale = zoom(Self.badgeStops)
+        badge.iconScale = flat ? zoom(Self.flatScaleStops) : zoom(Self.badgeStops)
         badge.iconOpacity = NSExpression(forKeyPath: "opacity")
         badge.iconRotationAlignment = NSExpression(forConstantValue: "viewport")
         badge.iconPitchAlignment = NSExpression(forConstantValue: "viewport")
         badge.symbolSortKey = NSExpression(forKeyPath: "z")
         MapEnv.floating(badge)
-        badge.minimumZoomLevel = Float(Self.badgeMinZoom)     // de departe doar autobuzele, fără zeci de insigne
+        badge.minimumZoomLevel = Float(flat ? Self.flatLabelMinZoom : Self.badgeMinZoom)   // de departe doar autobuzele
         style.addLayer(badge)
 
         let upd = MLNSymbolStyleLayer(identifier: "bus-updated", source: src)
@@ -178,9 +208,9 @@ final class BusLayer {
             }
         }
         let shapes = tilted ? BusShapes.tilted : BusShapes.flat
-        let s = Self.scale(atZoom: zoomLevel)
-        let badgeOn = zoomLevel >= Self.badgeMinZoom, bs = Self.badgeScale(atZoom: zoomLevel)
-        let body = use3DModel ? BusSprite.model3DBody : BusSprite.modelBody
+        let s = flat ? Self.flatScale(atZoom: zoomLevel) : Self.scale(atZoom: zoomLevel)
+        let badgeOn = zoomLevel >= (flat ? Self.flatLabelMinZoom : Self.badgeMinZoom), bs = Self.badgeScale(atZoom: zoomLevel)
+        let body = flat ? BusSprite.flatBody : use3DModel ? BusSprite.model3DBody : BusSprite.modelBody
         let bodyL = body.length * s * mpp, bodyW = body.width * s * mpp
         let toMeters = ScreenToMeters(map: map, mpp: mpp, pitch: pitch, south: vb.sw.latitude - padLat, north: vb.ne.latitude + padLat,
                                       lon: center.longitude, mLat: mLat, mLon: mLon)
@@ -325,6 +355,10 @@ final class BusLayer {
                     iconName = b; maskName = m; rot = r
                 }
             }
+            if iconName == nil, flat {
+                let n = BusSprite.flatName(hex)
+                if env.image(n, in: style, make: { BusSprite.flat(color: color()) }) { iconName = n }
+            }
             if iconName == nil {
                 if useModel {
                     let n = BusSprite.modelName(hex)
@@ -335,15 +369,23 @@ final class BusLayer {
                     if env.image(n, in: style, make: { BusSprite.image(color: color()) }) { iconName = n }
                 }
             }
-            let badgeName = BusSprite.badgeName(v.label, hex)
-            _ = env.image(badgeName, in: style) {
-                BusSprite.badge(v.label, color: color(), text: UIColor(hex: v.route_text_color) ?? .white)
+            var badgeName: String?
+            if flat {
+                // numărul doar pentru autobuzele în cursă (cele fără linie sunt gri, fără număr)
+                if v.route_id != nil {
+                    let n = BusSprite.flatLabelName(v.label, v.route_text_color)
+                    if env.image(n, in: style, make: { BusSprite.flatLabel(v.label, text: UIColor(hex: v.route_text_color) ?? .white) }) { badgeName = n }
+                }
+            } else {
+                let n = BusSprite.badgeName(v.label, hex)
+                if env.image(n, in: style, make: { BusSprite.badge(v.label, color: color(), text: UIColor(hex: v.route_text_color) ?? .white) }) { badgeName = n }
             }
             let f = MLNPointFeature()
             f.coordinate = c
             let opacity: Double = v.route_id == nil ? 0.5 : live.gpsAge(id) > 60 ? 0.65 : 1.0
-            var attrs: [String: Any] = ["id": id, "badge": badgeName, "sel": id == sel, "color": hex, "opacity": opacity,
+            var attrs: [String: Any] = ["id": id, "sel": id == sel, "color": hex, "opacity": opacity,
                                         "z": id == sel ? 1000 : (zOrder[id] ?? 0)]
+            if let badgeName { attrs["badge"] = badgeName }
             if let iconName {
                 attrs["icon"] = iconName; attrs["rot"] = rot
                 if let maskName { attrs["mask"] = maskName }

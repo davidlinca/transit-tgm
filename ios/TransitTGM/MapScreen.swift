@@ -35,12 +35,16 @@ struct MapScreen: View {
     @Environment(AppState.self) private var app
     @Environment(CatalogStore.self) private var catalog
     @Environment(EnergyStore.self) private var energy
+    @Environment(LocationService.self) private var location
     @Environment(\.colorScheme) private var scheme
     @AppStorage("mapStyle") private var styleRaw = MapStyleChoice.auto.rawValue
     @AppStorage("showStops") private var showStops = true
     @AppStorage("showIdle") private var showIdle = false
     @AppStorage("diag") private var diag = false
+    /// Harta imersivă (3D, experimental – Setări): idee separată de harta de zi cu zi (David, 12 dec).
+    @AppStorage("immersiveMap") private var immersive = false
     @State private var is3D = false
+    @State private var showLocationOff = false
     @State private var locateTick = 0
     @State private var showSearch = false
     @State private var showSettings = false
@@ -63,9 +67,10 @@ struct MapScreen: View {
         ZStack {
             TransitMapView(styleURL: style.url(dark: scheme == .dark), fallbackURL: style.fallback(dark: scheme == .dark),
                            darkMap: style.isDark(scheme == .dark),
-                           showStops: showStops, showIdle: showIdle, is3D: is3D && energy.mode != .economy, locateTick: locateTick,
-                           bottomInset: panelKind != nil ? panelVisible : 16, energy: energy.mode,
+                           showStops: showStops, showIdle: showIdle, is3D: immersive && is3D && energy.mode != .economy, locateTick: locateTick,
+                           bottomInset: panelKind != nil ? panelVisible : 16, energy: energy.mode, immersive: immersive,
                            covered: (panelKind != nil && detent == .large) || showSearch || showSettings || showStopList)
+                .id(immersive)                     // harta imersivă are alte straturi → harta se reface la schimbare
                 .ignoresSafeArea()
 
             VStack(spacing: 10) {
@@ -144,6 +149,12 @@ struct MapScreen: View {
         .sheet(isPresented: $showSearch) { SearchSheet() }
         .sheet(isPresented: $showSettings) { SettingsSheet() }
         .sheet(isPresented: $showStopList) { StopListSheet() }
+        .alert("Locația e oprită", isPresented: $showLocationOff) {
+            Button("Deschide Setările") { if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } }
+            Button("Nu acum", role: .cancel) {}
+        } message: {
+            Text("Ca să te vedem pe hartă lângă autobuze și stații, permite accesul la locație. Locația rămâne pe telefon.")
+        }
         // minutele până la stația ta (autobuzul urmărit): reîncărcate la 12 s (24 s în Economie)
         .task(id: followKey) { await refreshFollowETA() }
     }
@@ -206,10 +217,10 @@ struct MapScreen: View {
         }
     }
 
-    // 3D, straturi, locația mea – cercuri separate, jos-dreapta (ca în design).
+    // 3D (doar în harta imersivă), straturi, locația mea – cercuri separate, jos-dreapta (ca în design).
     private var mapButtons: some View {
         VStack(spacing: 16) {
-            if energy.mode != .economy {                  // Economie: fără 3D (butonul nu apare)
+            if immersive && energy.mode != .economy {     // 3D doar în harta imersivă; Economie: fără 3D
                 Button { is3D.toggle() } label: {
                     Text(is3D ? "2D" : "3D").font(.onest(size: 17, .bold))
                         .frame(width: 54, height: 54)
@@ -238,7 +249,7 @@ struct MapScreen: View {
             }
             .accessibilityLabel("Straturi hartă")
 
-            Button { locateTick += 1 } label: {
+            Button { if location.denied { showLocationOff = true } else { locateTick += 1 } } label: {
                 Image(systemName: "scope").font(.onest(size: 22, .medium))
                     .frame(width: 54, height: 54)
             }

@@ -65,6 +65,50 @@ enum BusSprite {
     }
     static var hasModel: Bool { UIImage(named: "bus-top-base") != nil }
 
+    // MARK: Autobuzul plat (12 dec, harta nouă – 3D rămâne „harta imersivă”, separat): un cerc în culoarea liniei cu un
+    // „nas” care arată încotro merge, contur alb și umbră discretă, numărul liniei drept deasupra (stratul insignei).
+    // Ca în Transit / Citymapper / Uber: se citește de departe, nu se schimbă la curbe (doar nasul se rotește),
+    // o imagine pe culoare de linie (~3 KB). Botul în sus = nord; harta îl rotește după direcția de mers.
+    static let flatSize = CGSize(width: 46, height: 46)
+    /// Diametrul cercului (pt, la scara 1) – și pentru ocolire.
+    static let flatBody = (length: 25.0, width: 25.0)
+    static func flatName(_ hex: String) -> String { "bf-" + hex.replacingOccurrences(of: "#", with: "").uppercased() }
+    static func flat(color c: UIColor) -> UIImage {
+        UIGraphicsImageRenderer(size: flatSize).image { ctx in
+            let cg = ctx.cgContext
+            let center = CGPoint(x: flatSize.width / 2, y: flatSize.height / 2), r: CGFloat = 12.5
+            // cercul + nasul (vârful la 5,5 pt deasupra cercului, baza în interiorul lui)
+            let shape = UIBezierPath(arcCenter: center, radius: r, startAngle: 0, endAngle: 2 * .pi, clockwise: true)
+            let nose = UIBezierPath()
+            nose.move(to: CGPoint(x: center.x, y: center.y - r - 5.5))
+            nose.addLine(to: CGPoint(x: center.x + 6.5, y: center.y - r + 3))
+            nose.addLine(to: CGPoint(x: center.x - 6.5, y: center.y - r + 3))
+            nose.close()
+            nose.lineJoinStyle = .round
+            // conturul alb (2,25 pt) și umbra, o singură dată pentru tot
+            cg.saveGState()
+            cg.setShadow(offset: CGSize(width: 0, height: 0.5), blur: 3, color: UIColor.black.withAlphaComponent(0.3).cgColor)
+            UIColor.white.setFill(); UIColor.white.setStroke()
+            for p in [shape, nose] { p.lineWidth = 4.5; p.lineJoinStyle = .round; p.fill(); p.stroke() }
+            cg.restoreGState()
+            c.setFill()
+            shape.fill(); nose.fill()
+        }
+    }
+    /// Numărul liniei, alb (sau culoarea de text a liniei), drept, peste cercul autobuzului plat.
+    static func flatLabelName(_ label: String, _ textHex: String?) -> String {
+        "bl-\(label)-" + (textHex ?? "FFFFFF").replacingOccurrences(of: "#", with: "")
+    }
+    static func flatLabel(_ label: String, text: UIColor) -> UIImage {
+        let font = UIFont.onest(label.count >= 3 ? 10.5 : 12.5, .heavy)
+        let s = (label as NSString).size(withAttributes: [.font: font])
+        let size = CGSize(width: ceil(s.width) + 4, height: ceil(s.height) + 2)
+        return UIGraphicsImageRenderer(size: size).image { _ in
+            (label as NSString).draw(at: CGPoint(x: (size.width - s.width) / 2, y: (size.height - s.height) / 2),
+                                     withAttributes: [.font: font, .foregroundColor: text])
+        }
+    }
+
     static func name(_ hex: String) -> String { "bus-" + hex.replacingOccurrences(of: "#", with: "").uppercased() }
     static func badgeName(_ label: String, _ hex: String) -> String { "badge-\(label)-" + hex.replacingOccurrences(of: "#", with: "") }
 
@@ -226,6 +270,21 @@ enum BusSprite {
             cg.restoreGState()
             fill.setFill(); UIBezierPath(ovalIn: r.insetBy(dx: 2.5, dy: 2.5)).fill()
             if let g = busGlyph(13, ring) { g.draw(in: CGRect(x: 18 - g.size.width / 2, y: 18 - g.size.height / 2, width: g.size.width, height: g.size.height)) }
+        }
+    }
+    /// Stația de departe (12 dec): punct mic – alb cu inel închis pe harta deschisă, invers pe cea întunecată. Se vede,
+    /// dar nu încarcă harta; de aproape (zoom ≥ 16,5) devine pinul cu autobuz de mai sus.
+    static func stopDot(dark: Bool) -> UIImage {
+        let fill = dark ? UIColor(hex: "#26282B")! : UIColor.white
+        let ring = dark ? UIColor.white : UIColor(hex: "#111111")!
+        return UIGraphicsImageRenderer(size: CGSize(width: 18, height: 18)).image { ctx in
+            let cg = ctx.cgContext
+            let r = CGRect(x: 3, y: 3, width: 12, height: 12)
+            cg.saveGState()
+            cg.setShadow(offset: .zero, blur: 2, color: UIColor.black.withAlphaComponent(0.25).cgColor)
+            ring.setFill(); UIBezierPath(ovalIn: r).fill()
+            cg.restoreGState()
+            fill.setFill(); UIBezierPath(ovalIn: r.insetBy(dx: 2.5, dy: 2.5)).fill()
         }
     }
     /// Stația aleasă: pin înalt (capsulă cu autobuzul sus și un punct jos), ancorat jos – ca în Londra; 44 × 64 pt.

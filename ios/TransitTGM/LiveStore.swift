@@ -57,7 +57,7 @@ final class LiveStore {
     @ObservationIgnored var economy = false {
         didSet {
             guard economy != oldValue else { return }
-            motion.maxLag = economy ? 32 : 22                 // pozițiile vin mai rar → redăm puțin mai în urmă
+            motion.horizon = economy ? 45 : 30                // pozițiile vin mai rar → estimăm puțin mai departe
             guard task != nil else { return }
             if economy { realtime.stop(); isPushLive = false } else { realtime.start() }
         }

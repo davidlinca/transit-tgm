@@ -11,22 +11,30 @@ final class CameraController {
     let env: MapEnv
     private var lastFit: CFTimeInterval = 0
     private var focusedStop: String?
-    private var gpsOff: DispatchWorkItem?
+    /// „Locația mea” apăsat înainte de prima poziție: centrăm când vine.
+    private var pendingCenter = false
+    /// Prima poziție din sesiune: harta se centrează o dată pe tine (ca la Uber), dacă n-ai atins harta și n-ai ales nimic.
+    private var autoCentered = false
     /// Cere coordonatorului un calcul imediat (fără să aștepte secunda următoare).
     var requestTick: (() -> Void)?
+    /// Unde e desenat punctul albastru acum (UserLayer) și cererea de GPS precis (LocationService).
+    var userCoordinate: (() -> CLLocationCoordinate2D?)?
+    var onLocate: (() -> Void)?
 
     init(env: MapEnv) { self.env = env }
 
     /// Utilizatorul a mișcat harta cu degetul (sau a apăsat ceva pe hartă).
     func userTookOver() {
+        pendingCenter = false
+        autoCentered = true
         guard owner != .user else { return }
         owner = .user
         if env.app.following { DispatchQueue.main.async { [app = env.app] in app.following = false } }
     }
 
-    /// Aplicația iese din ecran: „locația mea” se oprește (GPS-ul nu rămâne pornit în fundal).
+    /// Aplicația iese din ecran: camera nu mai urmărește locația (GPS-ul îl oprește LocationService).
     func released() {
-        env.map?.showsUserLocation = false
+        pendingCenter = false
         if owner == .myLocation { owner = .user }
     }
 
@@ -35,6 +43,7 @@ final class CameraController {
         guard let id else { if case .follow = owner { owner = .user }; return }
         guard owner != .follow(id) else { return }
         owner = .follow(id)
+        autoCentered = true
         lastFit = 0
         // spre stația ta: încadrarea autobuz + stație o face calculul de secundă, imediat
         if env.app.followStop != nil { DispatchQueue.main.async { [weak self] in self?.requestTick?() }; return }
@@ -47,8 +56,27 @@ final class CameraController {
     /// Reduce Motion (Setări iPhone → Accesibilitate): camera sare direct, fără animații.
     private var animate: Bool { !UIAccessibility.isReduceMotionEnabled }
 
-    /// O dată pe secundă, după FollowLayer: dacă urmărim, încadrăm (spre stația ta) sau îl ținem pe autobuz în ecran.
+    /// O dată pe secundă, după FollowLayer: dacă urmărim, încadrăm (spre stația ta) sau îl ținem pe autobuz în ecran;
+    /// „locația mea”: te ținem în ecran la fel de „leneș” (camera stă cât timp ești în zona din mijloc).
     func tick(fit: [CLLocationCoordinate2D]?, now: TimeInterval) {
+        if !autoCentered, owner == .user, let map = env.map, let c = userCoordinate?() {
+            autoCentered = true
+            let app = env.app
+            if app.lineFilter == nil, app.selectedStop == nil, app.selectedVehicleID == nil, Self.inCity(c) {
+                map.setCenter(c, zoomLevel: max(map.zoomLevel, 15), animated: animate)
+                return
+            }
+        }
+        if owner == .myLocation, let map = env.map, let c = userCoordinate?() {
+            if pendingCenter {
+                pendingCenter = false
+                map.setCenter(c, zoomLevel: max(map.zoomLevel, 16), animated: animate)
+                return
+            }
+            let area = map.bounds.inset(by: UIEdgeInsets(top: 110, left: 0, bottom: map.contentInset.bottom, right: 0))
+            if Self.needsRecenter(map.convert(c, toPointTo: map), visible: area) { map.setCenter(c, animated: animate) }
+            return
+        }
         guard case .follow(let id) = owner, let map = env.map else { return }
         if let fit { overview(fit, map: map); return }
         guard let p = env.live.motion.pose(id, now: now) else { return }
@@ -59,6 +87,13 @@ final class CameraController {
         let area = map.bounds.inset(by: UIEdgeInsets(top: 110, left: 0, bottom: map.contentInset.bottom, right: 0))
         guard Self.needsRecenter(map.convert(p.coordinate, toPointTo: map), visible: area) else { return }
         map.setCenter(p.coordinate, animated: animate)
+    }
+
+    /// În zona rețelei (≤ 25 km de centrul orașului) – altfel nu mutăm harta „la tine” (ex. ești în alt oraș).
+    static func inCity(_ c: CLLocationCoordinate2D) -> Bool {
+        let dy = (c.latitude - Config.center.lat) * 111_320
+        let dx = (c.longitude - Config.center.lon) * 111_320 * cos(c.latitude * .pi / 180)
+        return hypot(dx, dy) <= 25_000
     }
 
     /// Recentrăm când autobuzul iese din dreptunghiul din mijloc (jumătate din lățime și din înălțime).
@@ -106,12 +141,14 @@ final class CameraController {
         focusedStop = p?.platform_id
         guard let p, let map = env.map else { return }
         owner = .user
+        autoCentered = true
         map.setCenter(.init(latitude: p.lat, longitude: p.lon), zoomLevel: max(map.zoomLevel, 16), animated: animate)
     }
 
     func fit(line bounds: MLNCoordinateBounds) {
         guard let map = env.map else { return }
         owner = .user
+        autoCentered = true
         map.setVisibleCoordinateBounds(bounds, edgePadding: UIEdgeInsets(top: 190, left: 40, bottom: 40, right: 70),  // + contentInset
                                        animated: animate, completionHandler: nil)
     }
@@ -119,6 +156,7 @@ final class CameraController {
     func center(on c: CLLocationCoordinate2D) {
         guard let map = env.map else { return }
         owner = .user
+        autoCentered = true
         map.setCenter(c, zoomLevel: max(map.zoomLevel, 15.5), animated: animate)
     }
 
@@ -131,28 +169,20 @@ final class CameraController {
     }
 
     // MARK: Locația mea
+    /// Centrează pe punctul albastru (al nostru – UserLayer) și îl urmărește leneș până muți harta cu degetul.
+    /// Fără poziție încă (GPS-ul abia pornește): centrăm la prima poziție.
     func locateMe() {
         guard let map = env.map else { return }
         env.app.following = false
         owner = .myLocation
-        map.showsUserLocation = true
-        map.setUserTrackingMode(.follow, animated: animate, completionHandler: nil)
+        autoCentered = true
+        onLocate?()
         if map.direction != 0 { map.resetNorth() }
-        scheduleGPSOff()
-    }
-
-    /// GPS-ul nu rămâne pornit la nesfârșit: se oprește după 2 min (Economie: 30 s), dacă nu mai urmărești locația.
-    private func scheduleGPSOff() {
-        gpsOff?.cancel()
-        let w = DispatchWorkItem { [weak self] in
-            guard let self, let map = self.env.map else { return }
-            if self.owner == .myLocation, map.userTrackingMode != .none { self.scheduleGPSOff(); return }
-            map.showsUserLocation = false
-            if self.owner == .myLocation { self.owner = .user }
+        if let c = userCoordinate?() {
+            pendingCenter = false
+            map.setCenter(c, zoomLevel: max(map.zoomLevel, 16), animated: animate)
+        } else {
+            pendingCenter = true
         }
-        gpsOff = w
-        DispatchQueue.main.asyncAfter(deadline: .now() + (env.energy == .economy ? 30 : 120), execute: w)
     }
-
-    deinit { gpsOff?.cancel() }
 }

@@ -21,6 +21,11 @@ struct MapDiagView: View {
                 row("listă", age(live.lastRefreshAt, now: ctx.date)
                     + String(format: " · %.0f ms · %.1f KB", live.lastRefreshMs, Double(live.lastRefreshBytes) / 1024))
                 row("mod", energy.mode.title)
+                row("locația ta", d.userAccuracy.map { "±\(Int($0.rounded())) m" + (d.userCompass ? " · busolă" : "") } ?? "—",
+                    warn: (d.userAccuracy ?? 0) > 50)
+                row("aproape", d.nearestBus.map { b in
+                    "\(b.label) la \(Int(b.meters.rounded())) m · GPS de \(Int((b.age ?? 0).rounded())) s · +\(Int((b.lead ?? 0).rounded())) m estimat"
+                } ?? "—", warn: (d.nearestBus?.age ?? 0) > 45)
             }
             .font(.system(size: 10.5, weight: .medium, design: .monospaced))
             .foregroundStyle(Color.mapInk)

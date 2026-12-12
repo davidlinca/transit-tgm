@@ -88,6 +88,12 @@ final class MapDiagnostics {
     private(set) var dodging = 0
     func target(fps: Float, speed: Double, dodging d: Int) { targetFPS = fps; maxSpeed = speed; dodging = d }
 
+    /// Verificarea pe teren (12 dec): precizia locației tale și autobuzul cel mai apropiat de tine, așa cum e DESENAT
+    /// (cât de veche e poziția lui GPS și cât l-am dus înainte prin estimare). Doar în modul diagnostic.
+    var userAccuracy: Double?
+    var userCompass = false
+    var nearestBus: (label: String, meters: Double, age: TimeInterval?, lead: Double?)?
+
     func frame(ms: Double, updated: Bool, buses b: Int, images i: Int) {
         frameMs = frameMs * 0.9 + ms * 0.1
         maxMs = max(maxMs, ms)
