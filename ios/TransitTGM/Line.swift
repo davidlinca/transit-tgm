@@ -16,7 +16,8 @@ struct LinePage: View {
 
 /// Linia (după Tranzy, plus ce au ei nu au): Tur / Retur, „Orar”, stațiile în ordine pe o linie verticală în
 /// culoarea liniei, MINUTELE până la fiecare stație (primul autobuz care trece pe acolo – live sau orar) și
-/// autobuzele live așezate între stații (numărul mașinii + întârzierea).
+/// autobuzele live așezate între stații. Simplificare 13 dec: fără steaua de linie favorită (se salvează stațiile),
+/// fără „N live” și fără numărul mașinii / întârzierea pe autobuze – minutele din stații spun ce contează.
 /// `embedded` = în panoul de pe hartă (cu antetul lui, fără „Pe hartă”; sensul e cel de pe hartă).
 struct LineView: View {
     let route: RouteInfo
@@ -27,7 +28,6 @@ struct LineView: View {
     let onClose: (() -> Void)?
 
     @Environment(CatalogStore.self) private var catalog
-    @Environment(FavoritesStore.self) private var favs
     @State private var patterns: [RoutePattern] = []
     @State private var buses: [LineBus] = []
     @State private var etas: [String: LineETA] = [:]
@@ -61,10 +61,6 @@ struct LineView: View {
                         Button(action: onShowMap) { Label("Pe hartă", systemImage: "map") }.buttonStyle(.borderedProminent)
                     }
                     Spacer()
-                    if !buses.isEmpty {
-                        Label("\(buses.count) live", systemImage: "dot.radiowaves.up.forward")
-                            .font(.onest(.subheadline, .semibold)).foregroundStyle(.green)
-                    }
                 }
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 4, trailing: 0))
@@ -88,7 +84,7 @@ struct LineView: View {
                 } header: {
                     Text("\(p.from_name ?? "") → \(p.toward)").textCase(nil)
                 } footer: {
-                    Text("Minutele = primul autobuz care ajunge în stație: verde = după GPS, gri = după orar. Autobuzele live apar între stații (actualizat la 10 s). Apasă o stație ca s-o vezi pe hartă cu toate sosirile.")
+                    Text("Minutele = primul autobuz care ajunge în stație: verde = live (GPS), altfel după orar. Apasă o stație ca s-o vezi pe hartă.")
                 }
             } else if loaded {
                 ContentUnavailableView("Traseu indisponibil", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
@@ -101,7 +97,6 @@ struct LineView: View {
         .toolbar {
             if !embedded {
                 ToolbarItem(placement: .principal) { title }
-                ToolbarItem(placement: .primaryAction) { star }
             }
         }
         .sheet(isPresented: $showTimetable) {
@@ -125,18 +120,10 @@ struct LineView: View {
             Text(pattern.map { "spre \($0.toward)" } ?? "Linia \(route.short_name)").font(.onest(.headline)).lineLimit(1)
         }
     }
-    private var star: some View {
-        Button { favs.toggle(line: route.route_id) } label: {
-            Image(systemName: favs.isFavorite(line: route.route_id) ? "star.fill" : "star").font(.onest(.title3))
-        }
-        .foregroundStyle(.yellow)
-        .accessibilityLabel(favs.isFavorite(line: route.route_id) ? "Scoate linia de la favorite" : "Adaugă linia la favorite")
-    }
     private var header: some View {
         HStack(spacing: 10) {
             title
             Spacer(minLength: 0)
-            star.buttonStyle(.plain).frame(width: 36, height: 36)
             if let onClose {
                 Button(action: onClose) { Image(systemName: "xmark").font(.onest(.subheadline, .bold)).frame(width: 32, height: 32) }
                     .buttonStyle(.plain).background(.thinMaterial, in: Circle()).accessibilityLabel("Închide linia")
@@ -149,7 +136,7 @@ struct LineView: View {
     // MARK: Date live: autobuzele pe linie + minutele până la fiecare stație
     private func loadLive() async {
         guard let p = pattern else { return }
-        async let rowsCall: [LiveRow]? = try? await API.get("vehicles_live", ["select": "vehicle_id,lat,lon,direction_id,delay_s,gps_ts,at_terminus",
+        async let rowsCall: [LiveRow]? = try? await API.get("vehicles_live", ["select": "vehicle_id,lat,lon,direction_id,gps_ts,at_terminus",
                                                                              "route_id": "eq.\(route.route_id)"])
         async let etaCall: [LineETA]? = try? await API.rpc("line_eta", ["p_route_id": route.route_id, "p_direction": p.direction_id])
         let (rows, list) = await (rowsCall ?? [], etaCall ?? [])
@@ -159,7 +146,7 @@ struct LineView: View {
         let shape = RouteShape(lonLat: coords)
         buses = rows.filter { $0.direction_id == p.direction_id }.compactMap { r in
             guard let pr = shape.project(.init(latitude: r.lat, longitude: r.lon)), pr.dist < 80 else { return nil }
-            return LineBus(id: r.vehicle_id, along: pr.along, delay: r.delay_s, stale: Date().timeIntervalSince(r.gps_ts) > 60,
+            return LineBus(id: r.vehicle_id, along: pr.along, stale: Date().timeIntervalSince(r.gps_ts) > 60,
                            atTerminus: r.at_terminus ?? false)
         }.sorted { $0.along < $1.along }
     }
@@ -191,24 +178,19 @@ struct LineETA: Decodable, Hashable {
 }
 
 private struct LiveRow: Decodable {
-    let vehicle_id: String; let lat: Double; let lon: Double; let direction_id: Int?; let delay_s: Int?; let gps_ts: Date; let at_terminus: Bool?
+    let vehicle_id: String; let lat: Double; let lon: Double; let direction_id: Int?; let gps_ts: Date; let at_terminus: Bool?
 }
 
 struct LineBus: Identifiable, Hashable {
     let id: String
     let along: Double
-    let delay: Int?
     let stale: Bool
     let atTerminus: Bool
-    var delayText: String {
-        if atTerminus { return "la capăt" }
-        guard let d = delay else { return "" }
-        let m = Int((Double(d) / 60).rounded())
-        return m >= 1 ? "+\(m) min" : m <= -1 ? "\(-m) min devreme" : "la timp"
-    }
+    /// Ce scrie lângă autobuzul de pe linie: „live” sau, dacă așteaptă la capăt, „la capăt”.
+    var statusText: String { atTerminus ? "la capăt" : "live" }
 }
 
-/// Un rând de stație: punct pe linia verticală (capetele mai mari), numele; dacă e un autobuz chiar în stație, apare lângă.
+/// Un rând de stație: punct pe linia verticală (capetele mai mari), numele; autobuz chiar în stație → „în stație”.
 private struct StopTimelineRow: View {
     let name: String
     let color: String?
@@ -228,10 +210,7 @@ private struct StopTimelineRow: View {
                     .overlay(Circle().stroke(line, lineWidth: first || last ? 4 : 3))
             }
             .frame(width: 22)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(name).font(first || last ? .onest(.body, .semibold) : .onest(.body))
-                ForEach(busesAtStop) { b in BusChip(bus: b, color: color, text: "în stație") }
-            }
+            Text(name).font(first || last ? .onest(.body, .semibold) : .onest(.body))
             Spacer(minLength: 4)
             if !busesAtStop.isEmpty {
                 Text("în stație").font(.onest(.subheadline, .bold)).foregroundStyle(.green)
@@ -254,7 +233,7 @@ private struct StopTimelineRow: View {
     private var line: Color { Color(hex: color) ?? .brand }
 }
 
-/// Un autobuz între două stații: pe linia verticală, cu numărul mașinii și întârzierea.
+/// Un autobuz între două stații: pe linia verticală, cu „live” (sau „la capăt”).
 private struct BusBetweenRow: View {
     let bus: LineBus
     let color: String?
@@ -267,26 +246,22 @@ private struct BusBetweenRow: View {
                     .background(Color(hex: color) ?? .brand, in: Circle())
             }
             .frame(width: 22)
-            BusChip(bus: bus, color: color, text: nil)
+            BusChip(bus: bus)
             Spacer()
         }
         .frame(minHeight: 34)
         .opacity(bus.stale ? 0.6 : 1)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Autobuz \(bus.id) între stații, \(bus.delayText)")
+        .accessibilityLabel(bus.atTerminus ? "Autobuz la capăt" : "Autobuz live între stații")
     }
 }
 
 private struct BusChip: View {
     let bus: LineBus
-    let color: String?
-    let text: String?
     var body: some View {
         HStack(spacing: 4) {
             Image(systemName: "dot.radiowaves.up.forward").font(.onest(.caption2, .bold)).foregroundStyle(.green)
-            Text(bus.id).font(.onest(.caption, .semibold)).monospacedDigit()
-            Text([text, bus.delayText.isEmpty ? nil : bus.delayText].compactMap { $0 }.joined(separator: " · "))
-                .font(.onest(.caption)).foregroundStyle(.secondary)
+            Text(bus.statusText).font(.onest(.caption, .semibold))
         }
         .padding(.horizontal, 8).padding(.vertical, 4)
         .background(.thinMaterial, in: Capsule())

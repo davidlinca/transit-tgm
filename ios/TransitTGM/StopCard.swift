@@ -19,7 +19,8 @@ struct StopArrival: Decodable, Identifiable, Hashable {
 
 /// Cardul stației (David, Figma „BANK-RUPT”, 9 dec seara): o carte albă care urcă de deasupra barei de taburi, cu
 /// numele stației, strada, liniile care opresc aici (ambele sensuri) și următoarele sosiri – fiecare cu linia,
-/// destinația, întârzierea și cât de nouă e poziția (sursa e mereu vizibilă), în dreapta minutele.
+/// destinația și sursa (live / estimat / după orar – mereu vizibilă), în dreapta minutele. Simplificare 13 dec:
+/// fără întârzierea față de orar (minutele o conțin) și cu vechimea poziției doar când e veche (≥ 30 s).
 /// Apăsare pe o linie → linia pe hartă; pe o sosire live → harta urmărește autobuzul până aici. Se închide trăgând
 /// cardul în jos sau apăsând pe hartă. Reîncărcare la 15 s (30 s în Economie).
 struct StopCard: View {
@@ -95,7 +96,7 @@ struct StopCard: View {
         }
     }
 
-    // MARK: Antet: numele (mare, cu majuscule), strada; steaua pentru favorite
+    // MARK: Antet: numele (mare, cu majuscule), strada; steaua = salvează stația (apare sus pe „Aproape”)
     private var header: some View {
         HStack(alignment: .top, spacing: 8) {
             VStack(alignment: .leading, spacing: 0) {
@@ -116,11 +117,7 @@ struct StopCard: View {
                     .frame(width: 44, height: 44)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(favs.isFavorite(platform) ? "Scoate de la favorite" : "Adaugă la favorite")
-            .contextMenu {
-                Button { favs.setHome(platform) } label: { Label("Setează ca Acasă", systemImage: "house") }
-                Button { favs.setWork(platform) } label: { Label("Setează ca Serviciu", systemImage: "briefcase") }
-            }
+            .accessibilityLabel(favs.isFavorite(platform) ? "Scoate din stațiile salvate" : "Salvează stația")
             .padding(.top, 2).padding(.trailing, -8)
         }
     }
@@ -161,7 +158,7 @@ struct StopCard: View {
                 .frame(maxWidth: .infinity, minHeight: rowH)
                 .background(Self.rowFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         } else {
-            // „actualizat acum N s” se schimbă singur: reafișăm la 5 s
+            // minutele și „actualizat acum N s” (doar pentru pozițiile vechi) se schimbă singure: reafișăm la 5 s
             TimelineView(.periodic(from: .now, by: 5)) { ctx in
                 let rows = VStack(spacing: 6) {
                     ForEach(arrivals) { a in
@@ -213,21 +210,16 @@ struct StopCard: View {
         .accessibilityHint(a.source == "gps" ? "Urmărește autobuzul până la această stație" : "")
     }
 
-    /// A doua linie a unei sosiri: întârzierea și cât de nouă e poziția (live), altfel de unde vine ora.
+    /// A doua linie a unei sosiri: de unde vine ora (sursa e mereu vizibilă) și, la live, vechimea poziției doar
+    /// când e veche. Întârzierea față de orar a ieșit (13 dec): minutele din dreapta o conțin deja.
     static func detail(_ a: StopArrival, vehicle v: Vehicle?, lastGPS: Date?, now: Date) -> String {
         switch a.source {
         case "gps":
-            guard let v else { return "live" }
-            var parts: [String] = []
-            if let s = v.delay_s {
-                let m = Int((Double(s) / 60).rounded())
-                parts.append(m >= 1 ? "+\(m) min întârziere" : m <= -1 ? "\(-m) min mai devreme" : "la timp")
-            }
-            parts.append(VehiclePanelContent.updatedText(age: now.timeIntervalSince(lastGPS ?? v.gps_ts)))
-            return parts.joined(separator: " · ")
+            guard let v, let stale = VehiclePanelContent.staleText(age: now.timeIntervalSince(lastGPS ?? v.gps_ts)) else { return "live" }
+            return "live · " + stale
         case "estimat": return "estimat · autobuzul e pe sensul opus"
         case "neconfirmat": return "neconfirmat"
-        default: return "după orar · fără GPS"
+        default: return "după orar"
         }
     }
 

@@ -129,6 +129,16 @@ final class TextTests: XCTestCase {
         XCTAssertEqual(VehiclePanelContent.updatedText(age: .nan), "actualizat acum 0 s")
         XCTAssertEqual(VehiclePanelContent.updatedText(age: -3), "actualizat acum 0 s")
     }
+
+    /// 13 dec: vechimea poziției se spune doar când e veche (≥ 30 s); proaspătă sau necunoscută → nimic.
+    func testStaleTextOnlyForOldPositions() {
+        XCTAssertNil(VehiclePanelContent.staleText(age: 8))
+        XCTAssertNil(VehiclePanelContent.staleText(age: 29.9))
+        XCTAssertEqual(VehiclePanelContent.staleText(age: 30), "actualizat acum 30 s")
+        XCTAssertEqual(VehiclePanelContent.staleText(age: 125), "actualizat acum 2 min")
+        XCTAssertNil(VehiclePanelContent.staleText(age: .infinity))
+        XCTAssertNil(VehiclePanelContent.staleText(age: .nan))
+    }
 }
 
 // MARK: - Ritmul de desenare (după viteza reală pe ecran)
@@ -391,6 +401,20 @@ final class MapLogicTests: XCTestCase {
         XCTAssertEqual(StatusPill.staleText(150), "Poziții întârziate · 2 min")
     }
 
+    /// 13 dec: pastila apare doar când e ceva de spus – problemă cu datele (portocaliu) sau niciun autobuz (gri).
+    func testStatusPillOnlyWhenSomethingToSay() {
+        XCTAssertNil(StatusPill.message(error: nil, stale: nil, inService: 12, loaded: true, lineFiltered: false))
+        XCTAssertNil(StatusPill.message(error: nil, stale: nil, inService: 0, loaded: false, lineFiltered: false))  // încă se încarcă
+        let offline = StatusPill.message(error: "Fără conexiune", stale: 70, inService: 0, loaded: true, lineFiltered: false)
+        XCTAssertEqual(offline?.text, "Fără conexiune"); XCTAssertEqual(offline?.warning, true)
+        XCTAssertEqual(StatusPill.message(error: nil, stale: 70.4, inService: 12, loaded: true, lineFiltered: false)?.text,
+                       "Poziții întârziate · 70 s")
+        let none = StatusPill.message(error: nil, stale: nil, inService: 0, loaded: true, lineFiltered: false)
+        XCTAssertEqual(none?.text, "Niciun autobuz în circulație acum"); XCTAssertEqual(none?.warning, false)
+        XCTAssertEqual(StatusPill.message(error: nil, stale: nil, inService: 0, loaded: true, lineFiltered: true)?.text,
+                       "Niciun autobuz live pe acest sens acum")
+    }
+
     func testBadgeScaleAndTiltedSetChoice() {
         XCTAssertEqual(BusLayer.badgeScale(atZoom: 12), 0.75, accuracy: 1e-9)
         XCTAssertEqual(BusLayer.badgeScale(atZoom: 16), 0.9, accuracy: 1e-9)
@@ -435,16 +459,15 @@ final class StopCardTests: XCTestCase {
                 gps_ts: now.addingTimeInterval(-40), delay_s: delay, at_terminus: nil, departs_at: nil, departs_headsign: nil)
     }
 
-    /// A doua linie a sosirii, ca în design: întârzierea + cât de nouă e poziția; sursa mereu vizibilă.
+    /// A doua linie a sosirii: sursa (mereu vizibilă) și, la live, vechimea poziției doar când e veche (≥ 30 s).
+    /// Întârzierea față de orar a ieșit (13 dec): minutele o conțin deja.
     func testArrivalDetail() {
-        XCTAssertEqual(StopCard.detail(arrival("gps"), vehicle: vehicle(delay: 540), lastGPS: now.addingTimeInterval(-6), now: now),
-                       "+9 min întârziere · actualizat acum 6 s")
+        XCTAssertEqual(StopCard.detail(arrival("gps"), vehicle: vehicle(delay: 540), lastGPS: now.addingTimeInterval(-6), now: now), "live")
         XCTAssertEqual(StopCard.detail(arrival("gps"), vehicle: vehicle(delay: 20), lastGPS: nil, now: now),
-                       "la timp · actualizat acum 40 s")
-        XCTAssertEqual(StopCard.detail(arrival("gps"), vehicle: vehicle(delay: -130), lastGPS: now.addingTimeInterval(-15), now: now),
-                       "2 min mai devreme · actualizat acum 15 s")
+                       "live · actualizat acum 40 s")                     // gps_ts de acum 40 s
+        XCTAssertEqual(StopCard.detail(arrival("gps"), vehicle: vehicle(delay: -130), lastGPS: now.addingTimeInterval(-15), now: now), "live")
         XCTAssertEqual(StopCard.detail(arrival("gps"), vehicle: nil, lastGPS: nil, now: now), "live")
-        XCTAssertEqual(StopCard.detail(arrival("orar", vehicle: nil), vehicle: nil, lastGPS: nil, now: now), "după orar · fără GPS")
+        XCTAssertEqual(StopCard.detail(arrival("orar", vehicle: nil), vehicle: nil, lastGPS: nil, now: now), "după orar")
         XCTAssertEqual(StopCard.detail(arrival("estimat"), vehicle: nil, lastGPS: nil, now: now), "estimat · autobuzul e pe sensul opus")
     }
 }

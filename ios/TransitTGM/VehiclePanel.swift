@@ -1,10 +1,11 @@
 import SwiftUI
 import CoreLocation
 
-/// Panoul autobuzului selectat (ca în aplicația TfL din Londra + Uber): antet cu linia, direcția și cât de proaspătă
-/// e poziția; „N stații anterioare” restrânse; apoi stațiile următoare în ordine, cu minutele până la fiecare (din
-/// `line_eta`, doar unde ACEST autobuz e primul care ajunge). Apăsarea unei stații = „urmărește-l până aici”
-/// (traseul rămas + bula cu minutele pe hartă).
+/// Panoul autobuzului selectat (ca în aplicația TfL din Londra + Uber): antet cu linia, direcția și o singură
+/// informație (când ajunge la stația ta / când pleacă din capăt / „live”, iar vechimea poziției doar dacă e veche);
+/// „N stații anterioare” restrânse; apoi stațiile următoare în ordine, cu minutele până la fiecare (din `line_eta`,
+/// doar unde ACEST autobuz e primul care ajunge). Apăsarea unei stații = „urmărește-l până aici”.
+/// Simplificare 13 dec: fără numărul mașinii și fără întârzierea față de orar – minutele o conțin deja.
 struct VehiclePanelContent: View {
     let vehicleID: String
     let compact: Bool
@@ -68,8 +69,9 @@ struct VehiclePanelContent: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title(v)).font(.onest(.headline)).lineLimit(1)
                 TimelineView(.periodic(from: .now, by: 5)) { ctx in
-                    Text(subtitle(v, now: ctx.date)).font(.onest(.subheadline))
-                        .foregroundStyle(app.followStop?.source == "gps" ? Color.green : Color.secondary).lineLimit(1)
+                    let sub = subtitle(v, now: ctx.date)
+                    Text(sub.text).font(.onest(.subheadline))
+                        .foregroundStyle(sub.live ? Color.green : Color.secondary).lineLimit(1)
                 }
             }
             Spacer(minLength: 0)
@@ -93,27 +95,23 @@ struct VehiclePanelContent: View {
         return v.headsign.map { "spre \($0)" } ?? "Linia \(v.label)"
     }
 
-    /// A doua linie: spre stația ta (dacă urmărești până la o stație), altfel numărul mașinii, cât de nouă e
-    /// poziția („actualizat acum 8 s” – sursa e mereu vizibilă) și întârzierea.
-    private func subtitle(_ v: Vehicle, now: Date) -> String {
+    /// A doua linie – un singur lucru: când ajunge la stația ta (dacă urmărești până la o stație), când pleacă din
+    /// capăt (dacă așteaptă acolo), altfel „live”; vechimea poziției doar când e veche (≥ 30 s).
+    private func subtitle(_ v: Vehicle, now: Date) -> (text: String, live: Bool) {
         if let fs = app.followStop {
-            guard let at = fs.arrival else { return "spre stația \(fs.platform.name)" }
+            guard let at = fs.arrival else { return ("spre stația \(fs.platform.name)", false) }
             let t = Catch.etaText(Departure(arrival_at: at, source: fs.source ?? "orar", vehicle_id: v.vehicle_id,
                                             trip_id: nil, bus_m: app.followRemaining, delay_s: nil), now: now)
+            let gps = fs.source == "gps"
             switch t.big {
-            case "în stație": return "În stația \(fs.platform.name)"
-            case "acum": return "Ajunge acum în \(fs.platform.name)"
-            default: return t.small == nil ? "La \(fs.platform.name) la \(t.big)" : "La \(fs.platform.name) în \(t.big) \(t.small!)"
+            case "în stație": return ("În stația \(fs.platform.name)", gps)
+            case "acum": return ("Ajunge acum în \(fs.platform.name)", gps)
+            default: return (t.small == nil ? "La \(fs.platform.name) la \(t.big)" : "La \(fs.platform.name) în \(t.big) \(t.small!)", gps)
             }
         }
-        var parts = ["Nr. \(v.vehicle_id)"]
-        parts.append(Self.updatedText(age: now.timeIntervalSince(live.lastGPS[v.vehicle_id] ?? v.gps_ts)))
-        if let d = v.departs_at { parts.append("pleacă la \(d.formatted(date: .omitted, time: .shortened))") }
-        else if let s = v.delay_s {
-            let m = Int((Double(s) / 60).rounded())
-            if m >= 1 { parts.append("+\(m) min") } else if m <= -1 { parts.append("\(-m) min mai devreme") }
-        }
-        return parts.joined(separator: " · ")
+        if let d = v.departs_at { return ("Pleacă din capăt la \(d.formatted(date: .omitted, time: .shortened))", false) }
+        if let s = Self.staleText(age: now.timeIntervalSince(live.lastGPS[v.vehicle_id] ?? v.gps_ts)) { return ("live · " + s, false) }
+        return ("live", true)
     }
 
     /// „actualizat acum 8 s” / „acum 2 min” – cât de veche e ultima poziție GPS.
@@ -121,6 +119,14 @@ struct VehiclePanelContent: View {
         let s = age.isFinite ? max(0, Int(age)) : 0
         if s < 60 { return "actualizat acum \(s) s" }
         return "actualizat acum \(s / 60) min"
+    }
+
+    /// Poziția e „veche” de la 30 s (GPS-ul vine la 10–20 s): abia atunci o spunem. Proaspătă, nu e nimic de spus –
+    /// un „acum 8 s” care se schimbă la fiecare secundă doar atrage privirea (13 dec). Vechime necunoscută: nimic.
+    static let staleAfter: TimeInterval = 30
+    static func staleText(age: TimeInterval) -> String? {
+        guard age.isFinite, age >= staleAfter else { return nil }
+        return updatedText(age: age)
     }
 
     // MARK: Stațiile

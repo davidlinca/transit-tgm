@@ -8,7 +8,6 @@ struct TransitTGMApp: App {
     @State private var catalog = CatalogStore()
     @State private var favs = FavoritesStore()
     @State private var energy = EnergyStore()
-    @AppStorage("theme") private var theme = AppTheme.system.rawValue
     @Environment(\.scenePhase) private var scenePhase
 
     init() { Onest.applyAppearance() }       // titluri, tab bar, controale UIKit în Onest
@@ -23,7 +22,7 @@ struct TransitTGMApp: App {
                 .environment(favs)
                 .environment(energy)
                 .font(.onest(.body))                         // fontul implicit al aplicației: Onest
-                .preferredColorScheme(AppTheme(rawValue: theme)?.scheme)
+                // tema urmează telefonul (13 dec: fără alegere în aplicație – o decizie mai puțin pentru utilizator)
                 .onAppear { Task { await catalog.load() } }
                 // Datele live (push + listă) doar cât timp harta e pe ecran și aplicația e activă;
                 // în fundal: fără date, fără GPS. La revenire: autobuzele apar direct la locul lor.
@@ -37,7 +36,7 @@ struct TransitTGMApp: App {
                 .onChange(of: app.tab, initial: true) { _, tab in
                     if tab == .map { live.start() } else { live.stop() }
                 }
-                // Economie (aleasă sau Low Power Mode): fără push, lista la 20 s
+                // Economie (Low Power Mode, telefon încins sau din opțiunile de testare): fără push, lista la 20 s
                 .onChange(of: energy.mode, initial: true) { _, m in
                     live.economy = m == .economy
                     location.economy = m == .economy
@@ -46,7 +45,9 @@ struct TransitTGMApp: App {
     }
 }
 
-/// Patru pagini: „Aproape” (ce prind de lângă mine), „Hartă”, „Alerte”, „Favorite” (+ planificare, mai târziu).
+/// Două pagini, două întrebări (simplificare 13 dec): „Aproape” – ce prind de lângă mine și când plec (cu stațiile
+/// salvate sus) și „Hartă” – unde e autobuzul. „Alerte” (goală, fără sursă de date) și „Favorite” (o copie a
+/// secțiunii de pe „Aproape”) au ieșit; revin doar cu ceva real în ele (devieri de la Transport Local, planificare).
 /// Tab bar-ul nativ: pe iOS 26 e automat capsula plutitoare „Liquid Glass” din design.
 struct RootView: View {
     @Environment(AppState.self) private var app
@@ -59,12 +60,6 @@ struct RootView: View {
             MapScreen()
                 .tabItem { Label("Hartă", systemImage: "map") }
                 .tag(AppState.Tab.map)
-            AlertsScreen()
-                .tabItem { Label("Alerte", systemImage: "bell") }
-                .tag(AppState.Tab.alerts)
-            SavedScreen()
-                .tabItem { Label("Favorite", systemImage: "star") }
-                .tag(AppState.Tab.saved)
         }
         .tint(.brand)
     }
@@ -73,7 +68,7 @@ struct RootView: View {
 /// Starea comună a navigării: ce e selectat pe hartă și cine controlează camera.
 @Observable
 final class AppState {
-    enum Tab: Hashable { case nearby, map, alerts, saved }
+    enum Tab: Hashable { case nearby, map }
     var tab: Tab = .nearby
     /// Autobuzul selectat pe hartă (card jos) și dacă harta îl urmărește.
     var selectedVehicleID: String?
@@ -153,12 +148,6 @@ final class AppState {
         followStop = nil
         followRemaining = nil
     }
-}
-
-enum AppTheme: String, CaseIterable {
-    case system, light, dark
-    var scheme: ColorScheme? { self == .light ? .light : self == .dark ? .dark : nil }
-    var title: String { self == .system ? "Automat" : self == .light ? "Luminos" : "Întunecat" }
 }
 
 enum Config {

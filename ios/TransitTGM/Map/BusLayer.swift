@@ -326,7 +326,8 @@ final class BusLayer {
         // 4. punctele – doar dacă s-a schimbat ceva
         if items.count != lastCount { changed = true }
         if let sel, items.contains(where: { $0.id == sel }) {           // bula „actualizat acum N s” se schimbă singură
-            let txt = VehiclePanelContent.updatedText(age: live.gpsAge(sel))
+            // doar când poziția e veche (≥ 30 s): proaspătă, autobuzul care se mișcă spune destul (13 dec)
+            let txt = VehiclePanelContent.staleText(age: live.gpsAge(sel)) ?? ""
             if txt != lastUpd { lastUpd = txt; changed = true }
         }
         maxVisibleSpeed = maxSpeed
@@ -392,8 +393,8 @@ final class BusLayer {
             }
             f.attributes = attrs
             features.append(f)
-            // autobuzul ales: bula „Actualizat acum 8 s” deasupra lui (sursa e mereu vizibilă)
-            if id == sel {
+            // autobuzul ales, cu poziția veche: bula „Actualizat acum 45 s” deasupra lui
+            if id == sel, !lastUpd.isEmpty {
                 let txt = lastUpd
                 let un = "upd-\(txt)-\(env.darkMap ? 1 : 0)"
                 _ = env.image(un, in: style) { BusSprite.bubble(txt.prefix(1).uppercased() + txt.dropFirst(), dark: env.darkMap) }

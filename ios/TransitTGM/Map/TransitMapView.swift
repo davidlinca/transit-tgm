@@ -18,7 +18,7 @@ struct TransitMapView: UIViewRepresentable {
     let styleURL: URL
     let fallbackURL: URL
     let darkMap: Bool
-    let showStops: Bool
+    /// Autobuzele fără cursă (garaj / tranzit): ascunse; vizibile doar din opțiunile de testare.
     let showIdle: Bool
     let is3D: Bool
     let locateTick: Int
@@ -63,7 +63,7 @@ struct TransitMapView: UIViewRepresentable {
             map.setContentInset(UIEdgeInsets(top: 0, left: 0, bottom: bottomInset, right: 0), animated: true, completionHandler: nil)
         }
         if locateTick != c.lastLocateTick { c.lastLocateTick = locateTick; c.camera.locateMe() }
-        c.stops.setStops(showStops && app.lineFilter == nil ? catalog.platforms : [])
+        c.stops.setStops(app.lineFilter == nil ? catalog.platforms : [])     // stațiile mereu (13 dec: fără comutator)
         c.want3D = is3D
         c.set3D(is3D)
         if let b = c.stops.setLine(app.lineFilter, pattern: app.currentPattern, platforms: catalog.platforms, shapes: live.shapes) {

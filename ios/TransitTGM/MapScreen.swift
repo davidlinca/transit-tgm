@@ -2,9 +2,9 @@ import SwiftUI
 import MapLibre
 import CoreLocation
 
-/// Stilul hărții ales din butonul de straturi.
-/// Implicit: stilul propriu Transit TGM (luminos / întunecat după telefon), din aplicație; „Detaliat” = Liberty
-/// (OpenFreeMap), cu clădiri și locuri. Toate pe OpenStreetMap / OpenMapTiles, fără date Google.
+/// Stilul hărții. Pentru utilizatori: mereu „Automat” – stilul propriu Transit TGM, luminos / întunecat după telefon
+/// (13 dec: fără buton de straturi). Celelalte doar din opțiunile de testare: „Detaliat” = Liberty (OpenFreeMap), cu
+/// clădiri și locuri. Toate pe OpenStreetMap / OpenMapTiles, fără date Google.
 enum MapStyleChoice: String, CaseIterable {
     case auto, simple, dark, detailed
     var title: String {
@@ -28,8 +28,9 @@ enum MapStyleChoice: String, CaseIterable {
     func isDark(_ systemDark: Bool) -> Bool { self == .dark || (self == .auto && systemDark) }
 }
 
-/// Pagina „Hartă”: harta e fundalul permanent (ca la Uber); deasupra: setări + căutare, butoanele hărții
-/// (straturi, 2D/3D, locația mea), jos cardul (autobuz / stație) și pastila cu autobuzele live.
+/// Pagina „Hartă”: harta e fundalul permanent (ca la Uber); deasupra doar căutarea, jos-dreapta „locația mea”, jos
+/// cardul (autobuz / stație / linie). Simplificare 13 dec: fără meniu, fără buton de straturi, fără pastila
+/// „N autobuze live” – pastila apare doar când e ceva de spus (poziții întârziate, fără conexiune, niciun autobuz).
 struct MapScreen: View {
     @Environment(LiveStore.self) private var live
     @Environment(AppState.self) private var app
@@ -37,17 +38,18 @@ struct MapScreen: View {
     @Environment(EnergyStore.self) private var energy
     @Environment(LocationService.self) private var location
     @Environment(\.colorScheme) private var scheme
-    @AppStorage("mapStyle") private var styleRaw = MapStyleChoice.auto.rawValue
-    @AppStorage("showStops") private var showStops = true
-    @AppStorage("showIdle") private var showIdle = false
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
+    // opțiunile de testare („Despre” → apăsare lungă pe „Versiune”); chei noi, ca alegerile vechi să nu rămână active
+    @AppStorage("devMapStyle") private var styleRaw = MapStyleChoice.auto.rawValue
+    @AppStorage("devShowIdle") private var showIdle = false
     @AppStorage("diag") private var diag = false
-    /// Harta imersivă (3D, experimental – Setări): idee separată de harta de zi cu zi (David, 12 dec).
+    /// Harta imersivă (3D, experimental – opțiunile de testare): idee separată de harta de zi cu zi (David, 12 dec).
     @AppStorage("immersiveMap") private var immersive = false
     @State private var is3D = false
     @State private var showLocationOff = false
     @State private var locateTick = 0
     @State private var showSearch = false
-    @State private var showSettings = false
     @State private var showStopList = false
     @State private var detent: PanelDetent = .small
     @State private var panelVisible: CGFloat = 0
@@ -67,37 +69,30 @@ struct MapScreen: View {
         ZStack {
             TransitMapView(styleURL: style.url(dark: scheme == .dark), fallbackURL: style.fallback(dark: scheme == .dark),
                            darkMap: style.isDark(scheme == .dark),
-                           showStops: showStops, showIdle: showIdle, is3D: immersive && is3D && energy.mode != .economy, locateTick: locateTick,
+                           showIdle: showIdle, is3D: immersive && is3D && energy.mode != .economy, locateTick: locateTick,
                            bottomInset: panelKind != nil ? panelVisible : 16, energy: energy.mode, immersive: immersive,
-                           covered: (panelKind != nil && detent == .large) || showSearch || showSettings || showStopList)
+                           covered: (panelKind != nil && detent == .large) || showSearch || showStopList)
                 .id(immersive)                     // harta imersivă are alte straturi → harta se reface la schimbare
                 .ignoresSafeArea()
 
             VStack(spacing: 10) {
                 topBar
-                HStack(spacing: 8) {
-                    // la 5 s verificăm dacă sursa a înghețat (pozițiile nu mai vin de > 45 s) – sursa datelor e mereu vizibilă
-                    TimelineView(.periodic(from: .now, by: 5)) { ctx in
-                        StatusPill(count: liveCount, error: live.error, stale: live.feedAge(now: ctx.date).flatMap { $0 > 45 ? $0 : nil },
-                                   push: live.isPushLive, economy: energy.mode == .economy)
-                    }
-                    // accesibilitate (10 dec): stațiile din zona hărții ca listă – merge cu VoiceOver și când pinii sunt înghesuiți
-                    Button { showStopList = true } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "mappin.and.ellipse").font(.system(size: 12, weight: .semibold))
-                            Text("Stații pe hartă").font(.onest(size: 12, .medium))
+                // la 5 s verificăm dacă sursa a înghețat (pozițiile nu mai vin de > 45 s): pastila apare doar atunci
+                // (sau fără conexiune / niciun autobuz) – când totul merge, autobuzele care se mișcă spun destul
+                TimelineView(.periodic(from: .now, by: 5)) { ctx in
+                    let msg = StatusPill.message(error: live.error,
+                                                 stale: live.feedAge(now: ctx.date).flatMap { $0 > 45 ? $0 : nil },
+                                                 inService: liveCount, loaded: live.lastRefreshAt != nil,
+                                                 lineFiltered: app.lineFilter != nil)
+                    if msg != nil || assistive {
+                        HStack(spacing: 8) {
+                            if let msg { StatusPill(text: msg.text, warning: msg.warning) }
+                            if assistive { stopListButton }
+                            Spacer(minLength: 0)
                         }
-                        .foregroundStyle(Color.mapInk)
-                        .padding(.horizontal, 10).frame(height: 27)
-                        .background(Capsule().fill(Color.mapSurface).mapShadow())
-                        .contentShape(Capsule())
+                        .padding(.top, 6)                // 16 pt sub căutare, ca în design
                     }
-                    .buttonStyle(.plain)
-                    .frame(minHeight: 44)
-                    .accessibilityLabel("Lista stațiilor și a autobuzelor din zona hărții")
-                    Spacer()
                 }
-                    .padding(.top, 6)                    // 16 pt sub căutare, ca în design
                 if diag { MapDiagView().frame(maxWidth: .infinity, alignment: .leading) }
                 Spacer()
                 // butoanele hărții: jos-dreapta, deasupra panoului (ascunse când panoul e tras sus)
@@ -147,7 +142,6 @@ struct MapScreen: View {
         .sensoryFeedback(.selection, trigger: app.selectedVehicleID)
         .sensoryFeedback(.selection, trigger: app.selectedStop)
         .sheet(isPresented: $showSearch) { SearchSheet() }
-        .sheet(isPresented: $showSettings) { SettingsSheet() }
         .sheet(isPresented: $showStopList) { StopListSheet() }
         .alert("Locația e oprită", isPresented: $showLocationOff) {
             Button("Deschide Setările") { if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } }
@@ -177,18 +171,32 @@ struct MapScreen: View {
         }
     }
 
-    // Setări + căutare (sus). Când e aleasă o linie, bara arată linia și un „x”.
-    // Design (David, Figma 9 dec): sus meniul (cerc) + căutarea (capsulă), sub ele pastila „N autobuze live”;
-    // jos-dreapta trei butoane rotunde: 3D, straturi, locația mea (plin, accent).
+    /// VoiceOver / Switch Control: pinii și autobuzele de pe hartă nu sunt elemente accesibile → lista lor
+    /// („Stații pe hartă”). Pentru restul, butonul ar fi doar încă un lucru pe hartă (13 dec).
+    private var assistive: Bool { voiceOver || switchControl }
+
+    // accesibilitate (10 dec): stațiile și autobuzele din zona hărții ca listă
+    private var stopListButton: some View {
+        Button { showStopList = true } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "mappin.and.ellipse").font(.system(size: 12, weight: .semibold))
+                Text("Stații pe hartă").font(.onest(size: 12, .medium))
+            }
+            .foregroundStyle(Color.mapInk)
+            .padding(.horizontal, 10).frame(height: 27)
+            .background(Capsule().fill(Color.mapSurface).mapShadow())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .frame(minHeight: 44)
+        .accessibilityLabel("Lista stațiilor și a autobuzelor din zona hărții")
+    }
+
+    // Căutarea (sus, pe toată lățimea). Când e aleasă o linie, bara arată linia și un „x”.
+    // Design (David, Figma 9 dec) simplificat 13 dec: fără meniul din stânga (setările au devenit „Despre”, pe
+    // „Aproape”) și fără butonul de straturi; jos-dreapta rămâne „locația mea” (plin, accent).
     private var topBar: some View {
         HStack(spacing: 16) {
-            Button { showSettings = true } label: {
-                Image(systemName: "line.3.horizontal").font(.onest(size: 20, .medium))
-                    .frame(width: 48, height: 48)
-            }
-            .buttonStyle(MapCircleStyle(size: 48))
-            .accessibilityLabel("Meniu și setări")
-
             HStack(spacing: 8) {
                 Button { if app.lineFilter != nil { app.selectedStop = nil; detent = .medium } else { showSearch = true } } label: {
                     HStack(spacing: 8) {
@@ -217,7 +225,7 @@ struct MapScreen: View {
         }
     }
 
-    // 3D (doar în harta imersivă), straturi, locația mea – cercuri separate, jos-dreapta (ca în design).
+    // 3D (doar în harta imersivă, din opțiunile de testare) și locația mea – cercuri, jos-dreapta (ca în design).
     private var mapButtons: some View {
         VStack(spacing: 16) {
             if immersive && energy.mode != .economy {     // 3D doar în harta imersivă; Economie: fără 3D
@@ -230,25 +238,6 @@ struct MapScreen: View {
                 .transition(.scale.combined(with: .opacity))
             }
 
-            Menu {
-                Picker("Stil hartă", selection: $styleRaw) {
-                    ForEach(MapStyleChoice.allCases, id: \.rawValue) { Text($0.title).tag($0.rawValue) }
-                }
-                Toggle("Stații", isOn: $showStops)
-                Toggle("Autobuze fără linie", isOn: $showIdle)
-                Section(energy.lowPower ? "Consum (Low Power Mode: Economie)" : "Consum") {
-                    Picker("Consum", selection: Binding(get: { energy.choice }, set: { energy.set($0) })) {
-                        ForEach(EnergyMode.allCases) { m in Label(m.title, systemImage: m.icon).tag(m) }
-                    }
-                }
-            } label: {
-                Image(systemName: "square.3.layers.3d").font(.onest(size: 20, .medium))
-                    .frame(width: 54, height: 54)
-                    .foregroundStyle(Color.mapInk)
-                    .background(Circle().fill(Color.mapSurface).mapShadow())
-            }
-            .accessibilityLabel("Straturi hartă")
-
             Button { if location.denied { showLocationOff = true } else { locateTick += 1 } } label: {
                 Image(systemName: "scope").font(.onest(size: 22, .medium))
                     .frame(width: 54, height: 54)
@@ -259,6 +248,7 @@ struct MapScreen: View {
     }
 
 
+    /// Autobuzele în cursă (pe linia și sensul ales, dacă e o linie pe hartă) – doar pentru „niciun autobuz”.
     private var liveCount: Int {
         guard let r = app.lineFilter else { return live.vehicles.values.filter { $0.route_id != nil }.count }
         let dir = app.currentPattern?.direction_id
@@ -267,25 +257,34 @@ struct MapScreen: View {
 }
 
 
+/// Pastila de sub căutare – doar când e ceva de spus (13 dec): punct portocaliu = problemă cu datele, gri = informație.
 struct StatusPill: View {
-    let count: Int
-    let error: String?
-    /// Sursa nu a mai trimis poziții de atâtea secunde (nil = merge normal).
-    let stale: TimeInterval?
-    let push: Bool
-    let economy: Bool
+    let text: String
+    let warning: Bool
     var body: some View {
         HStack(spacing: 8) {
-            if error != nil || stale != nil {
-                Circle().fill(Color.orange).frame(width: 11, height: 11)
-            } else {
-                LiveDot()          // verde, pulsează – în orice mod de consum (design 9 dec)
-            }
-            Text(error ?? stale.map { Self.staleText($0) } ?? (count == 1 ? "1 autobuz live" : "\(count) autobuze live")).font(.onest(size: 12))
+            Circle().fill(warning ? Color.orange : Color.mapPlaceholder.opacity(0.5)).frame(width: 11, height: 11)
+                .accessibilityHidden(true)
+            Text(text).font(.onest(size: 12))
                 .foregroundStyle(Color.mapInk)
         }
         .padding(.leading, 8).padding(.trailing, 8).frame(height: 27)
         .background(Capsule().fill(Color.mapSurface).mapShadow())   // umbra doar pe capsulă, nu pe text
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Ce spune pastila, în ordinea importanței; nil = totul merge (nu arătăm nimic).
+    /// - fără conexiune / serverul nu răspunde;
+    /// - pozițiile au înghețat (> 45 s; măsurat 9 dec: ~17 înghețări pe zi, pe la :20 și :50);
+    /// - niciun autobuz în cursă (noaptea, sau pe sensul liniei alese) – altfel o hartă goală pare stricată.
+    static func message(error: String?, stale: TimeInterval?, inService: Int, loaded: Bool,
+                        lineFiltered: Bool) -> (text: String, warning: Bool)? {
+        if let error { return (error, true) }
+        if let stale { return (staleText(stale), true) }
+        if loaded && inService == 0 {
+            return (lineFiltered ? "Niciun autobuz live pe acest sens acum" : "Niciun autobuz în circulație acum", false)
+        }
+        return nil
     }
 
     /// „Poziții întârziate · 70 s” / „· 2 min”.
@@ -294,34 +293,6 @@ struct StatusPill: View {
         return "Poziții întârziate · " + (s < 120 ? "\(s) s" : "\(s / 60) min")
     }
 }
-
-/// Punctul „live”: #99C800, cu un inel care se extinde și dispare la 1,6 s. Animația o face Core Animation
-/// (fără redesenarea hărții), deci costul e neglijabil și în Economie. Reduce Motion → punct fix.
-private struct LiveDot: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var pulse = false
-    var body: some View {
-        ZStack {
-            if !reduceMotion {
-                Circle().fill(Color.liveDot)
-                    .scaleEffect(pulse ? 2.2 : 1)
-                    .opacity(pulse ? 0 : 0.5)
-            }
-            Circle().fill(Color.liveDot)
-        }
-        .frame(width: 11, height: 11)
-        .onAppear {
-            // audit 9 dec: la revenirea pe hartă animația repornește (înainte rămânea oprită)
-            pulse = false
-            guard !reduceMotion else { return }
-            DispatchQueue.main.async {
-                withAnimation(.easeOut(duration: 1.6).repeatForever(autoreverses: false)) { pulse = true }
-            }
-        }
-        .accessibilityHidden(true)
-    }
-}
-
 
 /// Butonul rotund al hărții (design 9 dec): cerc alb (negru în dark mode), umbră discretă; apăsat → puțin mai mic.
 struct MapCircleStyle: ButtonStyle {
@@ -341,7 +312,7 @@ struct MapCircleStyle: ButtonStyle {
 /// Culorile exacte din designul Figma al hărții (David, 9 dec, nodul „iPhone 16 - 6”).
 extension Color {
     static let mapAccent = Color(red: 0, green: 125 / 255, blue: 201 / 255)            // #007DC9 – „locația mea”
-    static let liveDot = Color(red: 153 / 255, green: 200 / 255, blue: 0)              // #99C800 – punctul live
+    static let liveDot = Color(red: 153 / 255, green: 200 / 255, blue: 0)              // #99C800 – punctul live (design 9 dec; pastila „live” a ieșit 13 dec)
     static let mapInk = Color(red: 17 / 255, green: 17 / 255, blue: 17 / 255)          // #111111 – text, iconițe
     static let mapPlaceholder = Color(red: 76 / 255, green: 76 / 255, blue: 76 / 255)  // #4C4C4C – „Caută…”
     static let mapSurface = Color.white                                                 // #FFFFFF – cercuri, căutare, pastilă

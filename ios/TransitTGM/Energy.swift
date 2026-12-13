@@ -1,7 +1,8 @@
 import Foundation
 import Observation
 
-/// Cât consumă harta. Alegerea e în Setări și în butonul de straturi; „Economie” pornește singur în Low Power Mode.
+/// Cât consumă harta. Automat (simplificare 13 dec – fără alegere pentru utilizator): Normal; Economie pornește singur
+/// în Low Power Mode; telefonul încins coboară un pas. Alegerea manuală e doar în opțiunile de testare („Despre”).
 ///
 /// | Mod      | Autobuzele se mută | Harta                      | Date                                | Locația ta                          |
 /// |----------|--------------------|----------------------------|-------------------------------------|-------------------------------------|
@@ -20,20 +21,6 @@ enum EnergyMode: String, CaseIterable, Identifiable {
         case .fluid: return "Fluid"
         }
     }
-    var icon: String {
-        switch self {
-        case .economy: return "leaf.fill"
-        case .normal: return "circle.lefthalf.filled"
-        case .fluid: return "hare.fill"
-        }
-    }
-    var detail: String {
-        switch self {
-        case .economy: return "Cel mai mic consum: autobuzele se mută în pași mici, hartă 2D, date la 20 s."
-        case .normal: return "Echilibrat: mișcare lină, date live prin push."
-        case .fluid: return "Cea mai lină mișcare (până la 60 de cadre pe secundă). Consumă mai mult."
-        }
-    }
     // De câte ori pe secundă mutăm autobuzele: vezi `FrameRate` (Map/MapRules.swift) – după viteza reală pe ecran.
     /// Pauza dintre reîncărcările listelor (sosiri, linia): dublă în Economie.
     var refreshScale: Double { self == .economy ? 2 : 1 }
@@ -41,15 +28,16 @@ enum EnergyMode: String, CaseIterable, Identifiable {
 
 @Observable
 final class EnergyStore {
-    /// Ce a ales utilizatorul.
+    /// Baza: Normal; altceva doar din opțiunile de testare.
     private(set) var choice: EnergyMode = .normal
-    /// Ce folosim acum (Low Power Mode / căldura pot coborî alegerea).
+    /// Ce folosim acum (Low Power Mode / căldura pot coborî baza).
     private(set) var mode: EnergyMode = .normal
-    private(set) var lowPower = false
+    /// Cheie nouă (13 dec): o alegere veche din Setări („energyMode”) nu mai rămâne activă pe ascuns.
+    @ObservationIgnored private let key = "devEnergyMode"
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
     init() {
-        choice = EnergyMode(rawValue: UserDefaults.standard.string(forKey: "energyMode") ?? "") ?? .normal
+        choice = EnergyMode(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .normal
         recompute()
         Self.shared = self
         let nc = NotificationCenter.default
@@ -61,7 +49,7 @@ final class EnergyStore {
 
     func set(_ m: EnergyMode) {
         choice = m
-        UserDefaults.standard.set(m.rawValue, forKey: "energyMode")
+        UserDefaults.standard.set(m.rawValue, forKey: key)
         recompute()
     }
 
@@ -71,7 +59,6 @@ final class EnergyStore {
         let hot = pi.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
         var m = choice
         if lp { m = .economy } else if hot { m = m == .fluid ? .normal : .economy }
-        if lowPower != lp { lowPower = lp }
         if mode != m { mode = m }
     }
 

@@ -26,6 +26,7 @@ struct NearbyLine: Decodable, Identifiable, Hashable {
     let walk_m: Int
     let departures: [Departure]
     var id: String { "\(route_id ?? "?")|\(headsign ?? "")|\(platform_id)" }
+    var platform: Platform { Platform(platform_id: platform_id, stop_id: stop_id, name: stop_name, lat: stop_lat, lon: stop_lon, routes: nil, toward: nil) }
 }
 
 // MARK: - Logica de business: îl prind?
@@ -76,6 +77,77 @@ enum Catch {
         if min > 45 { return (d.arrival_at.formatted(date: .omitted, time: .shortened), nil) }
         return ("\(min)", "min")
     }
+
+    /// Pentru VoiceOver: „într-un minut”, „în 5 minute”, „în 25 de minute”, „la 14:35”, „acum”, „în stație”.
+    static func spokenETA(_ t: (big: String, small: String?)) -> String {
+        guard t.small != nil, let n = Int(t.big) else { return t.big.contains(":") ? "la \(t.big)" : t.big }
+        return n == 1 ? "într-un minut" : n < 20 ? "în \(n) minute" : "în \(n) de minute"
+    }
+}
+
+// MARK: - Stațiile din jur (grupate ca panoul din stație)
+
+/// O stație din jur: numele, cât mergi pe jos și liniile care pleacă de acolo. Peroanele cu același nume, la cel
+/// mult 300 m unul de altul (cele două sensuri, pe o parte și pe alta a străzii), sunt aceeași stație pentru tine.
+///
+/// Simplificare 13 dec: înainte fiecare rând repeta „din stația X · 250 m · 4 min”; acum stația și mersul pe jos
+/// apar o dată, în antet, iar rândurile spun doar linia, direcția și minutele.
+struct NearbyGroup: Identifiable, Equatable {
+    let name: String
+    let lines: [NearbyLine]
+    let saved: Bool
+    /// Numele + al câtelea grup cu numele ăsta (rar: două stații cu același nume, la peste 300 m).
+    let id: String
+    var walk_m: Int { lines.map(\.walk_m).min() ?? 0 }
+    /// Peronul cel mai apropiat (pentru steaua de salvare).
+    var platform: Platform { (lines.min { $0.walk_m < $1.walk_m } ?? lines[0]).platform }
+
+    /// Aceeași stație ca una salvată: același nume și la cel mult 300 m (numele se mai repetă prin oraș).
+    func matches(_ s: FavStop) -> Bool {
+        s.name == name && lines.contains { Self.near($0.stop_lat, $0.stop_lon, s.lat, s.lon) }
+    }
+
+    private static func near(_ lat1: Double, _ lon1: Double, _ lat2: Double, _ lon2: Double) -> Bool {
+        CLLocation(latitude: lat1, longitude: lon1).distance(from: CLLocation(latitude: lat2, longitude: lon2)) <= 300
+    }
+
+    /// Grupează pe stație. Ordinea: stațiile salvate primele, apoi cea mai apropiată; în stație, ce poți prinde
+    /// cel mai curând, iar ce nu mai prinzi la final.
+    static func make(_ lines: [NearbyLine], saved: [FavStop], now: Date = Date()) -> [NearbyGroup] {
+        var buckets: [(name: String, lines: [NearbyLine])] = []
+        for l in lines.sorted(by: { $0.walk_m < $1.walk_m }) {
+            let same = buckets.firstIndex { b in
+                b.name == l.stop_name && b.lines.contains(where: { near($0.stop_lat, $0.stop_lon, l.stop_lat, l.stop_lon) })
+            }
+            if let same {
+                buckets[same].lines.append(l)
+            } else {
+                buckets.append((name: l.stop_name, lines: [l]))
+            }
+        }
+        func rank(_ l: NearbyLine) -> (Bool, Date) {
+            guard let b = Catch.best(l, now: now) else { return (true, .distantFuture) }
+            return (b.1 == .missed, b.0.arrival_at)
+        }
+        var seen: [String: Int] = [:]
+        let groups: [NearbyGroup] = buckets.map { (b) -> NearbyGroup in
+            let n = seen[b.name, default: 0]
+            seen[b.name] = n + 1
+            let sorted = b.lines.sorted { x, y in
+                let rx = rank(x), ry = rank(y)
+                if rx.0 != ry.0 { return !rx.0 }
+                if rx.1 != ry.1 { return rx.1 < ry.1 }
+                return (x.route_short_name ?? "").localizedStandardCompare(y.route_short_name ?? "") == .orderedAscending
+            }
+            let g = NearbyGroup(name: b.name, lines: sorted, saved: false, id: "\(b.name)#\(n)")
+            return NearbyGroup(name: g.name, lines: g.lines, saved: saved.contains { g.matches($0) }, id: g.id)
+        }
+        return groups.sorted { a, b in
+            if a.saved != b.saved { return a.saved }
+            if a.walk_m != b.walk_m { return a.walk_m < b.walk_m }
+            return a.name.localizedStandardCompare(b.name) == .orderedAscending
+        }
+    }
 }
 
 @Observable
@@ -86,24 +158,16 @@ final class NearbyStore {
     private(set) var updatedAt: Date?
     @ObservationIgnored private var lastCoord: CLLocation?
 
-    /// Reîncarcă dacă te-ai mutat ≥ 75 m sau au trecut ≥ 20 s (sau la cerere).
+    /// Reîncarcă dacă te-ai mutat ≥ 75 m sau au trecut ≥ 20 s (sau la cerere). Ordinea o face `NearbyGroup.make`.
     func refresh(at loc: CLLocation, force: Bool = false) async {
         if !force, let last = lastCoord, let t = updatedAt, loc.distance(from: last) < 75, Date().timeIntervalSince(t) < 20 { return }
         loading = true
         defer { loading = false }
         do {
-            let r: [NearbyLine] = try await API.rpc("nearby_departures", ["p_lat": loc.coordinate.latitude, "p_lon": loc.coordinate.longitude,
-                                                                          "p_radius_m": 700, "p_per_line": 3])
-            let now = Date()
-            // ordinea: ce poți prinde cel mai curând; cele pierdute la final
-            lines = r.sorted { a, b in
-                let ba = Catch.best(a, now: now), bb = Catch.best(b, now: now)
-                let ma = ba?.1 == .missed, mb = bb?.1 == .missed
-                if ma != mb { return !ma }
-                return (ba?.0.arrival_at ?? .distantFuture) < (bb?.0.arrival_at ?? .distantFuture)
-            }
+            lines = try await API.rpc("nearby_departures", ["p_lat": loc.coordinate.latitude, "p_lon": loc.coordinate.longitude,
+                                                            "p_radius_m": 700, "p_per_line": 3])
             lastCoord = loc
-            updatedAt = now
+            updatedAt = Date()
             failed = false
         } catch {
             failed = true
@@ -113,93 +177,56 @@ final class NearbyStore {
 
 // MARK: - Ecranul „Aproape”
 
+/// „Aproape” răspunde la o singură întrebare: ce prind de lângă mine și când plec? Sus stațiile salvate (cele care
+/// nu sunt deja în jur), apoi stațiile din jur cu liniile lor. Un singur buton: căutarea. „Cum calculăm” și „Despre”
+/// sunt la finalul listei (le caută doar cine e curios).
 struct NearbyScreen: View {
     @Environment(LocationService.self) private var location
     @Environment(AppState.self) private var app
-    @State private var store = NearbyStore()
     @Environment(CatalogStore.self) private var catalog
-    @State private var showSearch = false
-    @State private var showSettings = false
-    @State private var showHow = false
-    @State private var lineToShow: RouteInfo?
-    @State private var address: String?
-    @State private var addressAt: CLLocation?
-    @State private var picking: PickTarget?
     @Environment(FavoritesStore.self) private var favs
+    @State private var store = NearbyStore()
+    @State private var showSearch = false
+    @State private var showAbout = false
+    @State private var lineToShow: RouteInfo?
 
-    enum PickTarget: String, Identifiable { case home, work; var id: String { rawValue } }
+    private enum Phase { case denied, loading, failed, empty, ready }
+    private var phase: Phase {
+        if location.denied { return .denied }
+        if !store.lines.isEmpty { return .ready }
+        if location.location == nil || (store.updatedAt == nil && !store.failed) { return .loading }
+        return store.failed ? .failed : .empty
+    }
 
     var body: some View {
         NavigationStack {
-            Group {
-                if location.denied {
-                    ContentUnavailableView {
-                        Label("Locația e oprită", systemImage: "location.slash")
-                    } description: {
-                        Text("Ca să vezi autobuzele care trec pe lângă tine, permite accesul la locație. Locația rămâne pe telefon.")
-                    } actions: {
-                        Button("Deschide Setările") { if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } }
-                            .buttonStyle(.borderedProminent)
-                        Button("Caută o stație") { showSearch = true }
+            content
+                .navigationTitle("Aproape de tine")
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { showSearch = true } label: { Image(systemName: "magnifyingglass") }
+                            .accessibilityLabel("Caută o stație sau o linie")
                     }
-                } else if store.lines.isEmpty {
-                    if location.location == nil || (store.loading && store.updatedAt == nil) {
-                        ProgressView("Caut stațiile de lângă tine…")
-                    } else {
-                        ContentUnavailableView {
-                            Label(store.failed ? "Fără conexiune" : "Nicio stație aproape", systemImage: store.failed ? "wifi.slash" : "mappin.slash")
-                        } description: {
-                            Text(store.failed ? "Verifică internetul și încearcă din nou." : "Nu e nicio stație la mai puțin de 700 m. Caută una sau deschide harta.")
-                        } actions: {
-                            Button("Caută o stație") { showSearch = true }.buttonStyle(.borderedProminent)
+                }
+                .sheet(isPresented: $showSearch) { SearchSheet() }
+                .sheet(isPresented: $showAbout) { AboutSheet() }
+                .sheet(item: $lineToShow) { r in
+                    NavigationStack {
+                        LinePage(route: r) { dir, stop in
+                            app.select(line: r)
+                            app.lineDirection = dir
+                            if let stop { app.selectedStop = stop }
+                            lineToShow = nil
+                            app.tab = .map
                         }
+                        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Închide") { lineToShow = nil } } }
                     }
-                } else {
-                    list
                 }
-            }
-            .navigationTitle("Aproape de tine")
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button { showSettings = true } label: { Image(systemName: "gearshape") }.accessibilityLabel("Setări")
-                }
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button { showHow = true } label: { Image(systemName: "info.circle") }.accessibilityLabel("Cum calculăm timpii")
-                    Button { showSearch = true } label: { Image(systemName: "magnifyingglass") }.accessibilityLabel("Caută")
-                }
-            }
-            .sheet(isPresented: $showSearch) { SearchSheet() }
-            .sheet(isPresented: $showSettings) { SettingsSheet() }
-            .sheet(isPresented: $showHow) { HowWeCalculate() }
-            .sheet(item: $picking) { t in
-                SearchSheet(pickTitle: t == .home ? "Stația de acasă" : "Stația de la serviciu") { p in
-                    if t == .home { favs.setHome(p) } else { favs.setWork(p) }
-                }
-            }
-            .sheet(item: $lineToShow) { r in
-                NavigationStack {
-                    LinePage(route: r) { dir, stop in
-                        app.select(line: r)
-                        app.lineDirection = dir
-                        if let stop { app.selectedStop = stop }
-                        lineToShow = nil
-                        app.tab = .map
-                    }
-                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Închide") { lineToShow = nil } } }
-                }
-            }
         }
         .onAppear { location.start() }
         .onDisappear { if app.tab != .nearby { location.stop() } }
         .task(id: location.location.map { Int($0.coordinate.latitude * 2000) * 100_000 + Int($0.coordinate.longitude * 2000) }) {
-            guard let l = location.location else { return }
-            await store.refresh(at: l)
-            // „unde sunt”: adresa aproximativă (geocodare Apple, pe telefon), refăcută după 150 m
-            if addressAt.map({ l.distance(from: $0) > 150 }) ?? true,
-               let p = try? await CLGeocoder().reverseGeocodeLocation(l).first {
-                address = [p.thoroughfare, p.subLocality ?? p.locality].compactMap { $0 }.joined(separator: ", ")
-                addressAt = l
-            }
+            if let l = location.location { await store.refresh(at: l) }
         }
         .task {
             // la 20 s (40 s în Economie) cât timp ecranul e deschis; se oprește singur când pleci de pe ecran
@@ -210,79 +237,202 @@ struct NearbyScreen: View {
         }
     }
 
+    /// Fără stații salvate: ecran întreg pentru „locație oprită / caut / nimic aproape”. Cu stații salvate: mereu
+    /// lista – salvatele nu au nevoie de locație –, iar starea „din jur” e un rând în ea.
+    @ViewBuilder private var content: some View {
+        if favs.stops.isEmpty && phase != .ready {
+            fullScreenState
+        } else {
+            list
+        }
+    }
+
+    @ViewBuilder private var fullScreenState: some View {
+        switch phase {
+        case .denied:
+            ContentUnavailableView {
+                Label("Locația e oprită", systemImage: "location.slash")
+            } description: {
+                Text("Ca să vezi autobuzele care trec pe lângă tine, permite accesul la locație. Locația rămâne pe telefon.")
+            } actions: {
+                Button("Deschide Setările") { openSettings() }.buttonStyle(.borderedProminent)
+                Button("Caută o stație") { showSearch = true }
+            }
+        case .loading, .ready:
+            ProgressView("Caut stațiile de lângă tine…")
+        case .failed:
+            ContentUnavailableView {
+                Label("Fără conexiune", systemImage: "wifi.slash")
+            } description: {
+                Text("Verifică internetul și încearcă din nou.")
+            } actions: {
+                Button("Încearcă din nou") { retry() }.buttonStyle(.borderedProminent)
+            }
+        case .empty:
+            ContentUnavailableView {
+                Label("Nicio stație aproape", systemImage: "mappin.slash")
+            } description: {
+                Text("Nu e nicio stație la mai puțin de 700 m. Caută una sau deschide harta.")
+            } actions: {
+                Button("Caută o stație") { showSearch = true }.buttonStyle(.borderedProminent)
+            }
+        }
+    }
+
     private var list: some View {
-        List {
-            FavoritesSection(pickStop: { home in picking = home ? .home : .work }, openLine: { lineToShow = $0 })
+        let groups = phase == .ready ? NearbyGroup.make(store.lines, saved: favs.stops) : []
+        return List {
+            SavedStopsSection(nearby: groups)
+            if phase == .ready {
+                ForEach(groups) { g in
+                    Section {
+                        ForEach(g.lines) { line in row(line) }
+                    } header: {
+                        header(g)
+                    }
+                }
+            } else {
+                Section { inlineState } header: { Text("Lângă tine").textCase(nil) }
+            }
             Section {
-                ForEach(store.lines) { line in
-                    Button { if let b = Catch.best(line) { app.show(departure: b.0, line: line) } } label: { NearbyRow(line: line) }
-                        .buttonStyle(.plain)
-                        .contextMenu {
-                            if let r = catalog.route(line.route_id) {
-                                Button { lineToShow = r } label: { Label("Vezi linia \(r.short_name)", systemImage: "point.topleft.down.to.point.bottomright.curvepath") }
-                            }
-                        }
-                        .swipeActions(edge: .trailing) {
-                            if let r = catalog.route(line.route_id) {
-                                Button { lineToShow = r } label: { Label("Linia", systemImage: "list.bullet") }.tint(.brand)
-                            }
-                        }
+                Button { showAbout = true } label: {
+                    Label("Cum calculăm timpii · Despre", systemImage: "info.circle")
+                        .font(.onest(.footnote))
+                        .frame(maxWidth: .infinity)
                 }
-            } header: {
-                if let a = address, !a.isEmpty {
-                    Label("Lângă \(a)", systemImage: "location.fill").textCase(nil).font(.onest(.subheadline))
-                } else {
-                    Text("Lângă tine").textCase(nil)
-                }
-            } footer: {
-                Text("„live” = după GPS-ul autobuzului; „estimat” = autobuzul e încă pe sensul opus; „orar” = după orarul publicat. Timpul de mers pe jos e estimat.")
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .listRowBackground(Color.clear)
             }
         }
         .listStyle(.insetGrouped)
         .refreshable { if let l = location.location { await store.refresh(at: l, force: true) } }
     }
+
+    /// Antetul stației: steaua (salvează / scoate), numele, mersul pe jos.
+    private func header(_ g: NearbyGroup) -> some View {
+        let walk = Catch.walkMinutes(g.walk_m)
+        return HStack(spacing: 4) {
+            Button { favs.toggle(g.platform) } label: {
+                Image(systemName: g.saved ? "star.fill" : "star")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(g.saved ? Color.yellow : Color.secondary)
+                    .frame(width: 36, height: 36)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.leading, -10)
+            .accessibilityLabel(g.saved ? "Scoate \(g.name) din stațiile salvate" : "Salvează stația \(g.name)")
+            Text(g.name).font(.onest(.subheadline, .semibold)).foregroundStyle(.primary).lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 8)
+            Label("\(walk) min", systemImage: "figure.walk")
+                .font(.onest(.subheadline)).foregroundStyle(.secondary)
+                .accessibilityLabel(walk == 1 ? "un minut pe jos" : "\(walk) minute pe jos")
+        }
+        .textCase(nil)
+    }
+
+    private func row(_ line: NearbyLine) -> some View {
+        Button { if let b = Catch.best(line) { app.show(departure: b.0, line: line) } } label: { NearbyRow(line: line) }
+            .buttonStyle(.plain)
+            .contextMenu {
+                if let r = catalog.route(line.route_id) {
+                    Button { lineToShow = r } label: {
+                        Label("Linia \(r.short_name): traseu și orar", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
+                    }
+                }
+            }
+    }
+
+    /// Starea „din jur” ca rând (când ai stații salvate deasupra).
+    @ViewBuilder private var inlineState: some View {
+        switch phase {
+        case .denied:
+            VStack(alignment: .leading, spacing: 8) {
+                Label("Locația e oprită – permite-o ca să vezi stațiile de lângă tine.", systemImage: "location.slash")
+                    .font(.onest(.subheadline))
+                Button("Deschide Setările") { openSettings() }.font(.onest(.subheadline, .semibold))
+            }
+        case .loading, .ready:
+            HStack(spacing: 10) {
+                ProgressView()
+                Text("Caut stațiile de lângă tine…").font(.onest(.subheadline)).foregroundStyle(.secondary)
+            }
+        case .failed:
+            VStack(alignment: .leading, spacing: 8) {
+                Label("Fără conexiune.", systemImage: "wifi.slash").font(.onest(.subheadline))
+                Button("Încearcă din nou") { retry() }.font(.onest(.subheadline, .semibold))
+            }
+        case .empty:
+            Label("Nicio stație la mai puțin de 700 m.", systemImage: "mappin.slash")
+                .font(.onest(.subheadline)).foregroundStyle(.secondary)
+        }
+    }
+
+    private func openSettings() {
+        if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
+    }
+
+    private func retry() {
+        Task { if let l = location.location { await store.refresh(at: l, force: true) } }
+    }
 }
 
-/// Un rând: linia, destinația, stația + mersul pe jos, „pleacă în X min”, iar în dreapta minutele (mari) și următoarea.
+/// Un rând: linia și direcția, sub ele – doar când cere ceva – „Pleacă acum” și următoarea sosire; în dreapta
+/// minutele (mari) și sursa lor (live / estimat / orar – mereu vizibilă, regula proiectului).
 struct NearbyRow: View {
     let line: NearbyLine
     var body: some View {
         TimelineView(.periodic(from: .now, by: 15)) { ctx in
-            let walk = Catch.walkMinutes(line.walk_m)
             let best = Catch.best(line, now: ctx.date)
+            let next = best.flatMap { b in line.departures.first { $0.arrival_at > b.0.arrival_at } }
             HStack(alignment: .center, spacing: 12) {
                 RouteBadge(label: line.route_short_name ?? "–", color: line.route_color, text: line.route_text_color)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(line.headsign.map { "spre \($0)" } ?? "—").font(.onest(.headline)).lineLimit(1)
-                    Label("din stația \(line.stop_name) · \(line.walk_m) m · \(walk) min", systemImage: "figure.walk")
-                        .font(.onest(.subheadline)).foregroundStyle(.secondary).lineLimit(1)
-                    if let v = best?.0, v.source == "gps", let nr = v.vehicle_id {
-                        Text("Nr. \(nr)").font(.onest(.caption, .medium)).foregroundStyle(.secondary)
-                            .padding(.horizontal, 6).padding(.vertical, 1)
-                            .background(Color.secondary.opacity(0.12), in: Capsule())
-                    }
-                    if let s = best?.1 { statusText(s).font(.onest(.subheadline, .semibold)) }
+                    secondLine(status: best?.1, next: next, now: ctx.date)
                 }
                 Spacer(minLength: 4)
-                if let d = best?.0 { etaView(d, now: ctx.date, missed: best?.1 == .missed) }
+                if let b = best { etaView(b.0, now: ctx.date, missed: b.1 == .missed) }
             }
-            .padding(.vertical, 4)
+            .padding(.vertical, 2)
             .contentShape(Rectangle())
-            .accessibilityElement(children: .combine)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(spoken(best, next: next, now: ctx.date))
+            .accessibilityHint(best?.0.source == "gps" ? "Urmărește autobuzul pe hartă" : "Arată stația pe hartă")
         }
     }
 
-    @ViewBuilder private func statusText(_ s: Catch.Status) -> some View {
+    /// Doar ce cere o acțiune: „Pleacă acum” (≤ 1 min de rezervă) sau „Nu mai ajungi” (minutele gri). „Pleacă în X min”
+    /// nu mai apare (13 dec): minutele mari + mersul pe jos din antetul stației spun deja asta.
+    static func statusText(_ s: Catch.Status) -> String? {
         switch s {
-        case .missed: Text("Nu mai ajungi la timp").foregroundStyle(.secondary)
-        case .goNow: Text("Pleacă acum spre stație").foregroundStyle(.orange)
-        case .leaveIn(let m): Text("Pleacă spre stație în \(m) min").foregroundStyle(Color.brand)
+        case .goNow: return "Pleacă acum"
+        case .missed: return "Nu mai ajungi"
+        case .leaveIn: return nil
+        }
+    }
+
+    @ViewBuilder private func secondLine(status: Catch.Status?, next: Departure?, now: Date) -> some View {
+        let st = status.flatMap(Self.statusText)
+        if st != nil || next != nil {
+            HStack(spacing: 4) {
+                if let st {
+                    Text(st).font(.onest(.subheadline, .semibold)).foregroundStyle(status == .goNow ? Color.orange : Color.secondary)
+                }
+                if let n = next {
+                    let t = Catch.etaText(n, now: now)
+                    Text((st == nil ? "" : "· ") + "apoi \(t.big)\(t.small.map { " " + $0 } ?? "")")
+                        .font(.onest(.subheadline)).foregroundStyle(.secondary)
+                }
+            }
+            .lineLimit(1)
         }
     }
 
     private func etaView(_ d: Departure, now: Date, missed: Bool) -> some View {
         let t = Catch.etaText(d, now: now)
-        let next = line.departures.first { $0.arrival_at > d.arrival_at }
         return VStack(alignment: .trailing, spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: 2) {
                 Text(t.big).font(.onest(.title2, .bold)).monospacedDigit()
@@ -290,11 +440,19 @@ struct NearbyRow: View {
             }
             .foregroundStyle(missed ? Color.secondary : d.source == "gps" ? Color.green : Color.primary)
             SourceTag(source: d.source)
-            if let n = next {
-                let nt = Catch.etaText(n, now: now)
-                Text("apoi \(nt.big)\(nt.small.map { " " + $0 } ?? "")").font(.onest(.caption)).foregroundStyle(.secondary)
-            }
         }
+    }
+
+    private func spoken(_ best: (Departure, Catch.Status)?, next: Departure?, now: Date) -> String {
+        var parts = ["Linia \(line.route_short_name ?? "")"]
+        if let h = line.headsign { parts.append("spre \(h)") }
+        if let b = best {
+            parts.append(Catch.spokenETA(Catch.etaText(b.0, now: now)))
+            parts.append(SourceTag.spoken(b.0.source))
+            if let st = Self.statusText(b.1) { parts.append(st) }
+        }
+        if let n = next { parts.append("apoi " + Catch.spokenETA(Catch.etaText(n, now: now))) }
+        return parts.joined(separator: ", ")
     }
 }
 
@@ -314,32 +472,14 @@ struct SourceTag: View {
             Text("orar").font(.onest(.caption2)).foregroundStyle(.secondary)
         }
     }
-}
 
-/// „Cum calculăm timpii?” (ca la Tranzy): de unde vin minutele și ce înseamnă etichetele – încrederea vine din transparență.
-struct HowWeCalculate: View {
-    @Environment(\.dismiss) private var dismiss
-    var body: some View {
-        NavigationStack {
-            List {
-                Section("Minutele până sosește autobuzul") {
-                    Label { Text("**live** – după GPS-ul autobuzului (poziție nouă la ~12 s): ora din orar + întârzierea lui de acum, corectată cu cât crește de obicei întârzierea la ora asta.") } icon: { SourceTag(source: "gps") }
-                    Label { Text("**estimat** – autobuzul liniei e încă pe sensul opus; plecarea = când ajunge la capăt + 2 min.") } icon: { SourceTag(source: "estimat") }
-                    Label { Text("**orar** – nu avem încă un autobuz pe cursa asta; e ora din orarul publicat.") } icon: { SourceTag(source: "orar") }
-                }
-                Section("„acum” și „în stație”") {
-                    Text("„în stație” = autobuzul (GPS) e la cel mult 30 m de stație. „acum” = la cel mult 150 m și sosește în cel mult un minut. Altfel arătăm minutele, minim 1.")
-                }
-                Section("Îl prind?") {
-                    Text("Mersul pe jos: distanța până la stație × 1,25 (străzile nu sunt drepte), la 80 m pe minut. Prinzi autobuzul dacă ajungi înainte de el, cu o marjă: 0–1 min după cât de sigură e ora (mai mare pentru orar și pentru plecările de peste 20 de minute).")
-                }
-                Section("Cât de exact e?") {
-                    Text("În teste pe date reale, eroarea tipică e de ~20 s pentru autobuzele care vin în 5 minute și de ~2 min pentru cele de peste 20 de minute. Pozițiile vin de la Transport Local SA, cu câteva secunde întârziere.")
-                }
-            }
-            .navigationTitle("Cum calculăm timpii")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Gata") { dismiss() } } }
+    /// Cum o citește VoiceOver.
+    static func spoken(_ source: String) -> String {
+        switch source {
+        case "gps": return "live"
+        case "estimat": return "estimat"
+        case "neconfirmat": return "neconfirmat"
+        default: return "după orar"
         }
     }
 }
