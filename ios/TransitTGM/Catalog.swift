@@ -55,7 +55,9 @@ final class CatalogStore {
     func route(_ id: String?) -> RouteInfo? { id.flatMap { id in routes.first { $0.route_id == id } } }
 
     func load() async {
-        let rf = dir.appending(path: "routes-v2.json"), pf = dir.appending(path: "platforms.json")
+        // platforms-v2 (13 dec): stațiile corectate după GPS-ul autobuzelor + dublurile unite → descărcate din nou la
+        // prima pornire, fără să așteptăm expirarea de 24 h a copiei vechi.
+        let rf = dir.appending(path: "routes-v2.json"), pf = dir.appending(path: "platforms-v2.json")
         if let d = try? Data(contentsOf: rf), let r = try? API.decoder.decode([RouteInfo].self, from: d) { routes = Self.sorted(r) }
         if let d = try? Data(contentsOf: pf), let p = try? API.decoder.decode([Platform].self, from: d) { platforms = p }
         let age = (try? pf.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate).map { Date().timeIntervalSince($0) } ?? .infinity

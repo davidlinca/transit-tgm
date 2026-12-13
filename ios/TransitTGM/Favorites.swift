@@ -48,6 +48,23 @@ final class FavoritesStore {
         return list.filter { seen.insert($0.name).inserted }
     }
 
+    /// Stațiile de pe server se mai corectează (13 dec: poziții după GPS-ul autobuzelor, nume la dublurile unite), așa
+    /// că stațiile salvate iau poziția și numele de acum, după id. Un peron unit cu altul nu mai e în catalog: rămâne
+    /// cum era, iar sosirile lui vin oricum (serverul știe cu ce s-a unit).
+    func refresh(from platforms: [Platform]) {
+        guard !platforms.isEmpty, !stops.isEmpty else { return }
+        let byID = Dictionary(platforms.map { ($0.platform_id, $0) }, uniquingKeysWith: { a, _ in a })
+        var changed = false
+        let updated = stops.map { s -> FavStop in
+            guard let p = byID[s.platform_id], p.name != s.name || p.lat != s.lat || p.lon != s.lon else { return s }
+            changed = true
+            return FavStop(p)
+        }
+        guard changed else { return }
+        stops = Self.unique(updated)
+        save()
+    }
+
     func isFavorite(_ p: Platform) -> Bool { stops.contains { $0.name == p.name } }
     func toggle(_ p: Platform) {
         if isFavorite(p) { stops.removeAll { $0.name == p.name } } else { stops.append(FavStop(p)) }
@@ -70,17 +87,32 @@ enum StopArrivalsLoader {
 
     static func load(_ p: Platform, catalog: CatalogStore, limit: Int = 10) async -> [StopArrival] {
         let ids = stopIDs(for: p, catalog: catalog)
-        let calls: [[String: Any]] = ids.isEmpty
-            ? [["p_platform_id": p.platform_id, "p_horizon_min": 90, "p_limit": limit]]
-            : ids.map { ["p_stop_id": $0, "p_horizon_min": 90, "p_limit": limit] }
+        // Peronul însuși: serverul adaugă și liniile care opresc aici sub alt nume (dubluri unite, 13 dec – ex. linia 22
+        // la „Corina 2” oprește la Corina). Apelurile după stop_id aduc și sensul opus. Dublurile dispar mai jos (id).
+        var calls: [[String: Any]] = [["p_platform_id": p.platform_id, "p_horizon_min": 90, "p_limit": limit]]
+        calls += ids.map { ["p_stop_id": $0, "p_horizon_min": 90, "p_limit": limit] }
         var all: [StopArrival] = []
         await withTaskGroup(of: [StopArrival].self) { g in
             for c in calls { g.addTask { (try? await API.rpc("stop_arrivals", c)) ?? [] } }
             for await r in g { all += r }
         }
-        var seen = Set<String>()
-        return all.filter { $0.arrival_at > Date().addingTimeInterval(-30) && seen.insert($0.id).inserted }
-                  .sorted { $0.arrival_at < $1.arrival_at }
+        return merged(all, now: Date())
+    }
+
+    /// Aceeași cursă vine acum din două apeluri (peronul + stația lui), iar serverul calculează „acum” la fiecare apel
+    /// (greatest(now(), …)) → ora poate diferi cu câteva secunde. O cursă = o sosire (în 3 min); varianta live câștigă.
+    static func merged(_ all: [StopArrival], now: Date) -> [StopArrival] {
+        var kept: [StopArrival] = []
+        for a in all.filter({ $0.arrival_at > now.addingTimeInterval(-30) }).sorted(by: { $0.arrival_at < $1.arrival_at }) {
+            if let i = kept.firstIndex(where: { k in
+                k.id == a.id || (a.trip_id != nil && k.trip_id == a.trip_id && abs(k.arrival_at.timeIntervalSince(a.arrival_at)) < 180)
+            }) {
+                if kept[i].source != "gps" && a.source == "gps" { kept[i] = a }
+            } else {
+                kept.append(a)
+            }
+        }
+        return kept.sorted { $0.arrival_at < $1.arrival_at }
     }
 }
 

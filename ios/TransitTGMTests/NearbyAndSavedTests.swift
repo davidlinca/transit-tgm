@@ -123,4 +123,39 @@ final class SavedStopsTests: XCTestCase {
         XCTAssertFalse(store.isFavorite(p))
         XCTAssertTrue(FavoritesStore(defaults: defaults).stops.isEmpty)
     }
+
+    /// 13 dec: stațiile corectate pe server (poziția după GPS, numele la dublurile unite) ajung și în stațiile salvate.
+    func testRefreshTakesCorrectedPositionAndName() {
+        let store = FavoritesStore(defaults: defaults)
+        store.toggle(Platform(platform_id: "530:a", stop_id: "530", name: "Corina 1", lat: 46.5332, lon: 24.5883, routes: nil, toward: nil))
+        store.toggle(Platform(platform_id: "595:b", stop_id: "595", name: "Tisei", lat: 46.5568, lon: 24.5475, routes: nil, toward: nil))
+        store.toggle(Platform(platform_id: "538:c", stop_id: "538", name: "Corina 2", lat: 46.5327, lon: 24.5899, routes: nil, toward: nil))
+        store.refresh(from: [
+            Platform(platform_id: "530:a", stop_id: "530", name: "Corina", lat: 46.5332, lon: 24.5883, routes: nil, toward: nil),
+            Platform(platform_id: "595:b", stop_id: "595", name: "Tisei", lat: 46.55754, lon: 24.54787, routes: nil, toward: nil),
+        ])
+        XCTAssertEqual(store.stops.map(\.name), ["Corina", "Tisei", "Corina 2"])        // peronul unit („538:c”) rămâne
+        XCTAssertEqual(store.stops[1].lat, 46.55754, accuracy: 1e-9)
+        XCTAssertEqual(FavoritesStore(defaults: defaults).stops.map(\.name), ["Corina", "Tisei", "Corina 2"])   // salvat
+        store.refresh(from: [])                                                          // fără catalog: nu se schimbă nimic
+        XCTAssertEqual(store.stops.count, 3)
+    }
+
+    /// 13 dec: sosirile vin din apelul pe peron + apelurile pe stație → aceeași cursă o singură dată, chiar dacă
+    /// „acum”-ul serverului diferă cu câteva secunde între apeluri; varianta live câștigă.
+    func testArrivalsFromSeveralCallsAreMergedPerTrip() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func a(_ trip: String, _ s: TimeInterval, _ source: String) -> StopArrival {
+            StopArrival(route_id: "22", route_short_name: "22", route_color: nil, route_text_color: nil, headsign: "Unirii",
+                        trip_id: trip, vehicle_id: nil, arrival_at: now.addingTimeInterval(s), source: source, distance_m: nil)
+        }
+        let out = StopArrivalsLoader.merged([
+            a("t1", 0, "orar"), a("t2", 600, "orar"),                  // apelul pe peron
+            a("t1", 2, "gps"), a("t2", 600, "orar"), a("t3", 300, "orar"), // apelul pe stație (aceleași curse + sensul opus)
+            a("t4", -120, "orar"),                                      // trecută → nu apare
+            a("t2", 2400, "orar"),                                      // aceeași cursă, altă trecere (buclă) → rămâne
+        ], now: now)
+        XCTAssertEqual(out.map { $0.trip_id ?? "" }, ["t1", "t3", "t2", "t2"])
+        XCTAssertEqual(out.first?.source, "gps")
+    }
 }

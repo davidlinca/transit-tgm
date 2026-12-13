@@ -135,7 +135,8 @@ final class ShapeStore {
     func shapes(forRoute id: String) -> [RouteShape] { routeOf.compactMap { $0.value == id ? shapes[$0.key] : nil } }
     private static let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
     private let file = ShapeStore.dir.appending(path: "shapes-v2.json")
-    private let stopsFile = ShapeStore.dir.appending(path: "shape-stops-v1.json")
+    /// v2 (13 dec): peroanele corectate după GPS (poarta estimării oprește la stația reală) → copie nouă imediat.
+    private let stopsFile = ShapeStore.dir.appending(path: "shape-stops-v2.json")
 
     private struct Row: Decodable { let shape_id: String; let route_id: String?; let coords: [[Double]]?; let display_coords: [[Double]]? }
     /// Ordinea stațiilor pe traseu (`gtfs_shape_stops`, 1.036 de rânduri) și peroanele (`stop_platforms`, 256) – ~60 KB.

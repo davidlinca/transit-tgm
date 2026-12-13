@@ -27,6 +27,8 @@ const OVERPASS_URLS = [
   "https://overpass.kumi.systems/api/interpreter",
 ];
 const USER_AGENT = "TransitTGM-MVP/0.1 (proiect demo, Targu Mures)";
+// Târgu Mureș are ~160 de stații în OSM; sub atât, răspunsul Overpass e incomplet (vezi mai jos).
+const MIN_OSM_STOPS = 50;
 
 const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
   auth: { persistSession: false },
@@ -137,13 +139,18 @@ async function run(): Promise<Response> {
     const lats = stopsRes.data!.map((s) => s.lat as number), lons = stopsRes.data!.map((s) => s.lon as number);
     const bbox: [number, number, number, number] = [Math.min(...lats) - 0.01, Math.min(...lons) - 0.014, Math.max(...lats) + 0.01, Math.max(...lons) + 0.014];
     // Oglinzile Overpass sunt instabile (504 / 406 din cloud) → la eșec folosim ultima copie salvată.
+    // 13 dec 2026: o oglindă a răspuns cu JSON GOL → importul a șters copia și a refăcut stațiile fără OSM.
+    // De aceea un răspuns cu mult mai puține stații decât copia salvată e tratat tot ca eșec.
+    const cached: OsmStop[] = (await selectAll("osm_stops", "osm_ref,name,lat,lon,kind,tags", "osm_ref")).data
+      .map((o) => ({ ref: o.osm_ref, name: o.name, lat: o.lat, lon: o.lon, kind: o.kind, tags: o.tags ?? {} }));
     let osm: OsmStop[], osmSource = "overpass", osmError: string | null = null;
     try {
       osm = await fetchOsmStops(bbox);
+      const min = Math.max(MIN_OSM_STOPS, Math.floor(cached.length * 0.7));
+      if (osm.length < min) throw new Error(`Overpass: doar ${osm.length} stații (copia salvată are ${cached.length})`);
     } catch (e) {
       osmError = (e as Error).message;
-      osm = (await selectAll("osm_stops", "osm_ref,name,lat,lon,kind,tags", "osm_ref")).data
-        .map((o) => ({ ref: o.osm_ref, name: o.name, lat: o.lat, lon: o.lon, kind: o.kind, tags: o.tags ?? {} }));
+      osm = cached;
       if (!osm.length) throw e;
       osmSource = "cache";
     }
@@ -262,6 +269,10 @@ async function run(): Promise<Response> {
       const { error } = await supabase.rpc("set_shape_stop_platforms", { rows: assignments.slice(i, i + 500) });
       if (error) throw new Error(`platform_id: ${error.message}`);
     }
+    // Corecturile aprobate (13 dec 2026: poziții din GPS-ul autobuzelor, dubluri unite) – tabelul stop_platform_fixes.
+    // Reconstruirea de mai sus le-a șters, așa că le reaplicăm de fiecare dată.
+    const { data: fixes, error: fixErr } = await supabase.rpc("apply_platform_fixes");
+    if (fixErr) throw new Error(`apply_platform_fixes: ${fixErr.message}`);
 
     const all = [...plats.values()];
     return Response.json({
@@ -274,6 +285,7 @@ async function run(): Promise<Response> {
       merged,
       roadShapes: roadShapes.size,
       rejectedWrongSide,
+      fixes,
       byConfidence: { ridicata: all.filter((p) => p.confidence === "ridicata").length, medie: all.filter((p) => p.confidence === "medie").length, estimata: all.filter((p) => p.confidence === "estimata").length, scazuta: all.filter((p) => p.confidence === "scazuta").length },
     });
   } catch (e) {

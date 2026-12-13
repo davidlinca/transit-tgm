@@ -23,14 +23,14 @@ struct TransitTGMApp: App {
                 .environment(energy)
                 .font(.onest(.body))                         // fontul implicit al aplicației: Onest
                 // tema urmează telefonul (13 dec: fără alegere în aplicație – o decizie mai puțin pentru utilizator)
-                .onAppear { Task { await catalog.load() } }
+                .onAppear { Task { await catalog.load(); favs.refresh(from: catalog.platforms) } }
                 // Datele live (push + listă) doar cât timp harta e pe ecran și aplicația e activă;
                 // în fundal: fără date, fără GPS. La revenire: autobuzele apar direct la locul lor.
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active {
                         if app.tab == .map { live.start() }
                         if app.tab == .nearby { location.start() }   // „Aproape” reia locația la revenire
-                        Task { await catalog.load() }            // reîncearcă dacă prima pornire a fost fără internet
+                        Task { await catalog.load(); favs.refresh(from: catalog.platforms) }   // reîncearcă dacă prima pornire a fost fără internet
                     } else { live.stop(); location.stopAll() }
                 }
                 .onChange(of: app.tab, initial: true) { _, tab in

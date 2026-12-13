@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stațiile Transit TGM, verificate cu GPS</title>
+<meta name="claude:search" content="Pagină de verificare a stațiilor de autobuz dintr-o aplicație de transport public: o hartă schematică a traseelor cu marcajele de acum, locul unde opresc de fapt autobuzele și propunerile de mutare. Lista se bifează stație cu stație, iar răspunsul se copiază cu un buton. Seamănă cu un instrument de revizuire a datelor de hartă.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e1013);--ink:light-dark(#111111,#f2f2f7);--mut:light-dark(#4c4c4c,#a1a1a6);--line:light-dark(#e3e3e8,#2a2d33);--soft:light-dark(#f5f5f5,#191b20);--map:light-dark(#f2f2f7,#14161a);--net:light-dark(#c9cdd3,#3b3f47);--blue:#007dc9;--teal:light-dark(#0f766e,#2bb3a6);--orange:light-dark(#c2410c,#f59e0b);--red:#e5484d;--violet:light-dark(#6d28d9,#a78bfa);--green:light-dark(#15803d,#4ade80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Onest,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{line-height:1.08;margin:0}p{margin:0}a{color:var(--blue)}
+button{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.top{max-width:1240px;margin:0 auto;padding:28px 16px 18px}
+.top h1{font-size:clamp(30px,4.6vw,48px);font-weight:700;letter-spacing:-.01em;max-width:22ch}
+.top .lead{color:var(--mut);margin-top:12px;max-width:70ch}
+.figs{display:flex;flex-wrap:wrap;gap:10px 32px;margin-top:22px}
+.fig b{display:block;font-size:34px;font-weight:700;line-height:1}
+.fig span{color:var(--mut);font-size:14px}
+.fig.move b{color:var(--blue)}.fig.dup b{color:var(--teal)}.fig.ver b{color:var(--orange)}
+</style>
+<header class="top">
+  <h1>34 de stații stau pe hartă în alt loc decât opresc autobuzele</h1>
+  <p class="lead">Am verificat toate cele 256 de platforme din aplicație cu GPS-ul autobuzelor: 77.523 de treceri prin stații, 10–13 decembrie. Pe hartă vezi unde e marcajul acum, unde opresc autobuzele de fapt și ce propun. Nimic nu se schimbă în aplicație până nu confirmi.</p>
+  <div class="figs" id="figs"></div>
+</header>
+
+<style>
+.tool{border-top:1px solid var(--line);border-bottom:1px solid var(--line);display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);min-height:640px}
+.mapwrap{position:relative;background:var(--map);border-right:1px solid var(--line)}
+#map{display:block;width:100%;height:100%;min-height:420px;touch-action:none;cursor:grab}
+#map.drag{cursor:grabbing}
+.mapbtns{position:absolute;top:12px;right:12px;display:flex;gap:6px}
+.mapbtns button{min-width:44px;height:44px;border-radius:22px;border:1px solid var(--line);background:var(--bg);font-weight:600;padding:0 14px;cursor:pointer}
+.legend{position:absolute;left:12px;bottom:12px;right:12px;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--mut);pointer-events:none;text-shadow:0 0 3px var(--map),0 0 3px var(--map)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+.side{display:flex;flex-direction:column;max-height:820px}
+.tabs{display:flex;border-bottom:1px solid var(--line)}
+.tabs button{flex:1;border:0;background:none;padding:14px 8px;font-weight:600;cursor:pointer;border-bottom:3px solid transparent;color:var(--mut)}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--ink)}
+.list{overflow:auto;flex:1}
+.row{display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line);cursor:pointer}
+.row:hover{background:var(--soft)}.row.sel{background:var(--soft);box-shadow:inset 3px 0 0 var(--ink)}
+.row .n{font-weight:700;color:var(--mut);font-size:14px}
+.row .t{font-weight:600}
+.row .s{color:var(--mut);font-size:14px}
+.sw{position:relative;width:51px;height:31px;flex:none}
+.sw input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer}
+.sw span{position:absolute;inset:0;border-radius:16px;background:var(--line);transition:background .15s}
+.sw span::after{content:"";position:absolute;top:2px;left:2px;width:27px;height:27px;border-radius:50%;background:#fff;box-shadow:0 1px 3px #0003;transition:transform .15s}
+.sw input:checked+span{background:var(--blue)}.sw input:checked+span::after{transform:translateX(20px)}
+.sw input:focus-visible+span{outline:3px solid var(--blue);outline-offset:2px}
+.detail{border-top:1px solid var(--line);padding:16px;background:var(--bg)}
+.detail h3{font-size:22px;font-weight:700}
+.badges{display:flex;flex-wrap:wrap;gap:4px;margin:8px 0}
+.badge{background:#3a3a3c;color:#fff;border-radius:7px;padding:1px 7px;font-size:13px;font-weight:700}
+.detail p{margin-top:6px;font-size:15px}
+.detail .links{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:10px;font-size:15px;font-weight:500}
+.empty{color:var(--mut);padding:16px}
+@media(max-width:860px){.tool{grid-template-columns:1fr}.mapwrap{border-right:0;border-bottom:1px solid var(--line);height:58vh}.side{max-height:none}.list{max-height:60vh}}
+</style>
+<main class="tool">
+  <div class="mapwrap">
+    <svg id="map" aria-label="Harta schematică a traseelor și a stațiilor" role="img"></svg>
+    <div class="mapbtns"><button id="zin" aria-label="Mărește">+</button><button id="zout" aria-label="Micșorează">−</button><button id="all">Tot orașul</button></div>
+    <div class="legend" id="legend">
+      <span><i style="background:#111"></i>marcajul de acum</span>
+      <span><i style="background:var(--blue)"></i>poziția propusă</span>
+      <span><i style="background:var(--red)"></i>unde a stat autobuzul (≥ 12 s)</span>
+      <span><i style="background:var(--violet)"></i>punctul operatorului (GTFS)</span>
+      <span><i style="border:2px solid var(--green);background:none"></i>stâlp în OpenStreetMap</span>
+    </div>
+  </div>
+  <div class="side">
+    <div class="tabs" role="tablist" id="tabs"></div>
+    <div class="list" id="list"></div>
+    <div class="detail" id="detail"><p class="empty">Alege o stație din listă sau un punct de pe hartă.</p></div>
+  </div>
+</main>
+
+<style>
+.more{max-width:1240px;margin:0 auto;padding:34px 16px 20px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:28px 40px}
+.more h2{font-size:24px;font-weight:700;margin-bottom:10px}
+.more p{color:var(--ink);margin-top:8px;max-width:66ch}
+.more .k{font-weight:700}
+.bars{margin-top:12px;display:grid;gap:8px}
+.bar{display:grid;grid-template-columns:minmax(0,10em) minmax(0,1fr) 3.5em;gap:10px;align-items:center;font-size:14px}
+.bar div{height:12px;border-radius:6px;background:var(--line);overflow:hidden}.bar div i{display:block;height:100%;background:var(--blue)}
+details{margin-top:12px}summary{cursor:pointer;font-weight:600}
+.lines{font-size:14px;margin-top:8px}.lines p{margin-top:6px;color:var(--mut)}.lines b{color:var(--ink)}
+</style>
+<section class="more">
+  <div>
+    <h2>Cum am verificat</h2>
+    <p>Pentru fiecare trecere a unui autobuz printr-o stație am căutat momentele în care a stat pe loc în jurul ei, pe același sens. Locul unde stau autobuzele cel mai des e stația reală. Am lăsat deoparte cozile de la semafoare: acolo opririle se întind pe zeci de metri, nu stau grupate.</p>
+    <p>Ca test, am refăcut calculul separat pe zilele lucrătoare și pe weekend. Pentru 120 de stații, cele două rezultate diferă tipic cu <span class="k">0,6 m</span>, iar în 9 cazuri din 10 cu cel mult 2,6 m.</p>
+    <div class="bars" id="bars"></div>
+  </div>
+  <div>
+    <h2>Site-ul Transport Local</h2>
+    <p>Am comparat listele de stații de pe transportlocal.ro, pentru toate cele 35 de linii, cu datele pe care le folosește aplicația, adică orarul GTFS al operatorului. Majoritatea diferențelor sunt doar de nume, de exemplu „Spitalul Județean” față de „SMURD” sau „Plaza M” față de „European Retail Park”.</p>
+    <p>Unele stații lipsesc de pe site, dar GPS-ul arată că autobuzele chiar opresc acolo: <span class="k">Bușteni</span> (lipsește pe site la 10 linii), <span class="k">Liceul Electromureș</span> (6), <span class="k">Iuliu Maniu</span> (4), <span class="k">Darina</span> (2). Le păstrăm. La <span class="k">Surtek</span> și <span class="k">Sub Pod</span> autobuzele aproape nu opresc niciodată. Probabil sunt opriri la cerere; le păstrăm și pe ele.</p>
+    <details><summary>Diferențele pe fiecare linie</summary><div class="lines" id="lines"></div></details>
+  </div>
+  <div>
+    <h2>De ce nu Google Maps</h2>
+    <p>Termenii Google Maps interzic descărcarea în masă a datelor și folosirea hărții lor ca să faci sau să completezi o altă bază de date de hărți. Asta ar fi însemnat să preluăm stațiile lor. Am folosit doar surse pe care avem voie să le folosim: datele operatorului, OpenStreetMap și GPS-ul autobuzelor. Pentru „unde oprește autobuzul”, GPS-ul e cea mai precisă dintre ele.</p>
+    <p>Linkurile „pe OpenStreetMap” din fiecare stație deschid locul pe o hartă reală, ca să-l recunoști.</p>
+  </div>
+</section>
+
+<style>
+.answer{max-width:1240px;margin:0 auto;padding:10px 16px 48px}
+.answer h2{font-size:24px;font-weight:700}
+.answer pre{white-space:pre-wrap;background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:14px;font:15px/1.5 Onest,system-ui,sans-serif;margin:12px 0}
+.answer button{min-height:44px;border-radius:22px;border:0;background:var(--ink);color:var(--bg);padding:0 20px;font-weight:600;cursor:pointer}
+.answer .note{color:var(--mut);font-size:14px;margin-top:8px}
+</style>
+<section class="answer">
+  <h2>Răspunsul tău</h2>
+  <p class="note">Bifele de mai sus construiesc textul de mai jos. Copiază-l și trimite-mi-l în chat. Bifele rămân salvate doar în browserul ăsta.</p>
+  <pre id="ans">Se încarcă…</pre>
+  <button id="copy">Copiază răspunsul</button> <span class="note" id="copied"></span>
+</section>
+
+<script>
+{
+const NS = 'http://www.w3.org/2000/svg';
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const KEY = 'tgm-statii-verificare-v1';
+let choice = {};
+try { choice = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { choice = {}; }
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(choice)); } catch (e) {} };
+const TABS = [
+  { id: 'muta', label: 'Mutăm', kinds: ['muta_sigur', 'muta_gps'] },
+  { id: 'dub', label: 'Dubluri', kinds: ['dublura'] },
+  { id: 'ver', label: 'De verificat', kinds: ['verifica'] },
+];
+const COLOR = { ok: '#a1a1a6', muta_sigur: 'var(--blue)', muta_gps: 'var(--blue)', dublura: 'var(--teal)', verifica: 'var(--orange)' };
+let D = null, tab = 'muta', sel = null;
+const svg = $('#map');
+let view = { cx: 0, cy: 0, w: 9000 };
+const def = (it) => it.kind !== 'verifica';
+const isOn = (it) => (String(it.n) in choice ? choice[it.n] : def(it));
+const m = (v) => Math.round(v);
+const fmtPct = (x) => Math.round(100 * x) + '%';
+
+function moveText(it) {
+  if (it.kind === 'dublura') return `aceeași stație cu ${it.keep_name} · un singur marcaj`;
+  const where = it.along > 0 ? 'după' : 'înainte de';
+  if (it.kind === 'verifica') return `autobuzele opresc la ${m(Math.abs(it.along))} m ${where} stâlp`;
+  return `autobuzele opresc la ${m(Math.abs(it.along))} m ${where} marcaj`;
+}
+function figs() {
+  const s = D.summary;
+  const rows = [
+    ['', s.ok, 'confirmate de GPS'],
+    ['move', s.sure + s.gps, 'de mutat'],
+    ['dup', s.dups, 'dubluri de unit'],
+    ['ver', s.verify, 'de verificat de tine'],
+    ['', s.term + s.few + s.unclear, 'fără verdict: capete de linie, date puține'],
+  ];
+  $('#figs').innerHTML = rows.map(([c, n, l]) => `<div class="fig ${c}"><b>${n}</b><span>${esc(l)}</span></div>`).join('');
+  const bars = [
+    ['confirmate', s.ok], ['mutăm, cu a doua sursă', s.sure], ['mutăm, doar GPS', s.gps], ['dubluri', s.dups], ['de verificat', s.verify],
+    ['capete de linie', s.term], ['date puține / neclar', s.few + s.unclear],
+  ];
+  $('#bars').innerHTML = bars.map(([l, n]) => `<div class="bar"><span>${esc(l)}</span><div><i style="width:${(100 * n / s.platforms).toFixed(1)}%"></i></div><span>${n}</span></div>`).join('');
+}
+function renderTabs() {
+  $('#tabs').innerHTML = TABS.map((t) => {
+    const n = D.items.filter((i) => t.kinds.includes(i.kind)).length;
+    return `<button role="tab" aria-selected="${t.id === tab}" data-tab="${t.id}">${esc(t.label)} ${n}</button>`;
+  }).join('');
+}
+function renderList() {
+  const t = TABS.find((x) => x.id === tab);
+  const items = D.items.filter((i) => t.kinds.includes(i.kind));
+  $('#list').innerHTML = items.map((it) => `
+    <div class="row${sel === it.n ? ' sel' : ''}" data-n="${it.n}">
+      <span class="n">${it.n}</span>
+      <span><span class="t">${esc(it.kind === 'dublura' ? it.drop_name : it.name)}</span><br><span class="s">${esc(moveText(it))}${it.kind === 'muta_sigur' ? ' · confirmat și de ' + (it.why === 'osm' ? 'OSM' : 'operator') : ''}</span></span>
+      <label class="sw" title="${it.kind === 'verifica' ? 'Mută la locul din GPS' : 'De acord'}"><input type="checkbox" data-n="${it.n}" ${isOn(it) ? 'checked' : ''} aria-label="De acord pentru ${esc(it.name)}"><span></span></label>
+    </div>`).join('') || '<p class="empty">Nimic aici.</p>';
+}
+function renderDetail() {
+  const it = D.items.find((i) => i.n === sel);
+  if (!it) { $('#detail').innerHTML = '<p class="empty">Alege o stație din listă sau un punct de pe hartă.</p>'; return; }
+  const osm = (ll, label) => `<a href="https://www.openstreetmap.org/?mlat=${ll[1]}&mlon=${ll[0]}#map=19/${ll[1]}/${ll[0]}" target="_blank" rel="noopener">${label} pe OpenStreetMap</a>`;
+  let body = '';
+  if (it.kind === 'dublura') {
+    body = `<p>Pe sensul spre ${esc(it.dir)}, „${esc(it.drop_name)}” (linia ${esc(it.lines.join(', '))}) și „${esc(it.keep_name)}” (${esc(it.lines_keep.join(', '))}) sunt aceeași stație: ${it.d_now <= 25 ? `marcajele sunt la ${m(it.d_now)} m unul de altul` : `autobuzele liniei ${esc(it.lines.join(', '))} opresc la „${esc(it.keep_name)}”, la ${m(it.move)} m de marcajul de acum`}.</p>
+      <p>Propun un singur marcaj, cu ambele nume și toate liniile.</p>`;
+  } else {
+    const ev = it.cover != null ? `Autobuzele au stat pe loc în ${fmtPct(it.cover)} din cele ${it.passages} de treceri la locul propus. La marcajul de acum: ${it.cover0 < 0.01 ? 'niciodată' : fmtPct(it.cover0)}.` : '';
+    const why = it.kind === 'muta_sigur'
+      ? (it.why === 'osm' ? `Și OpenStreetMap are stația acolo („${esc(it.osm_name)}”).` : 'Și punctul operatorului (GTFS) e acolo.')
+      : it.kind === 'muta_gps' ? 'Doar GPS-ul. Marcajul de acum era oricum o estimare, fiindcă operatorul dă un singur punct pentru ambele sensuri.'
+      : 'Marcajul de acum e un stâlp cartografiat de oameni în OpenStreetMap. Dacă știi că stația e acolo unde opresc autobuzele, bifează și o mut. Altfel rămâne cum e.';
+    body = `<p>Spre ${esc(it.dir)}. Marcajul de acum: ${esc(it.source)}.</p><p>${ev}</p><p>${why}</p>`;
+  }
+  $('#detail').innerHTML = `<h3>${it.n}. ${esc(it.kind === 'dublura' ? it.drop_name + ' + ' + it.keep_name : it.name)}</h3>
+    <div class="badges">${[...new Set([...(it.lines || []), ...(it.lines_keep || [])])].map((l) => `<span class="badge">${esc(l)}</span>`).join('')}</div>
+    ${body}
+    <div class="links">${osm(it.cur_ll, 'Marcajul de acum')}${it.new_ll ? osm(it.new_ll, 'Poziția propusă') : ''}</div>`;
+}
+function answer() {
+  const by = (k) => D.items.filter((i) => k.includes(i.kind));
+  const no = by(['muta_sigur', 'muta_gps']).filter((i) => !isOn(i)).map((i) => '#' + i.n + ' ' + i.name);
+  const dno = by(['dublura']).filter((i) => !isOn(i)).map((i) => '#' + i.n + ' ' + i.drop_name);
+  const vyes = by(['verifica']).filter((i) => isOn(i)).map((i) => '#' + i.n + ' ' + i.name);
+  const nm = by(['muta_sigur', 'muta_gps']).length, nd = by(['dublura']).length;
+  const lines = ['Stații – verificarea din 13 dec:'];
+  lines.push(no.length ? `Mutăm ${nm - no.length} din ${nm}. NU muta: ${no.join(', ')}.` : `Mutăm toate cele ${nm}.`);
+  lines.push(dno.length ? `Dubluri: unim ${nd - dno.length} din ${nd}. NU uni: ${dno.join(', ')}.` : `Dubluri: unim toate cele ${nd}.`);
+  lines.push(vyes.length ? `De verificat – mută la locul din GPS: ${vyes.join(', ')}. Restul rămân.` : 'De verificat: rămân toate cum sunt.');
+  $('#ans').textContent = lines.join('\n');
+}
+
+// ---------- hartă ----------
+const el = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; };
+let gNet, gDots, gSel;
+function buildMap() {
+  svg.innerHTML = '';
+  const defs = el('defs', {}, svg);
+  const mk = el('marker', { id: 'arr', viewBox: '0 0 10 10', refX: '8', refY: '5', markerWidth: '7', markerHeight: '7', orient: 'auto-start-reverse' }, defs);
+  el('path', { d: 'M0 0L10 5L0 10z', fill: '#007dc9' }, mk);
+  gNet = el('g', {}, svg); gDots = el('g', {}, svg); gSel = el('g', {}, svg);
+  for (const f of D.net) {
+    let d = '';
+    for (let i = 0; i < f.length; i += 2) d += (i ? 'L' : 'M') + f[i] + ' ' + (-f[i + 1]);
+    el('path', { d, fill: 'none', stroke: 'var(--net)', 'stroke-width': '1.6', 'vector-effect': 'non-scaling-stroke', 'stroke-linejoin': 'round' }, gNet);
+  }
+}
+function mpp() { return view.w / Math.max(1, svg.clientWidth); }
+function setView() {
+  const h = view.w * (svg.clientHeight / Math.max(1, svg.clientWidth));
+  svg.setAttribute('viewBox', `${view.cx - view.w / 2} ${-view.cy - h / 2} ${view.w} ${h}`);
+  drawDots(); drawSel();
+}
+function drawDots() {
+  gDots.innerHTML = '';
+  const r = 3.2 * mpp(), big = 5 * mpp();
+  for (const p of D.plats) {
+    const c = el('circle', { cx: p[0], cy: -p[1], r: p[2] === 'ok' ? r : big, fill: COLOR[p[2]] || 'var(--net)', stroke: 'var(--bg)', 'stroke-width': '1', 'vector-effect': 'non-scaling-stroke' }, gDots);
+    const t = el('title', {}, c); t.textContent = p[3];
+  }
+  for (const it of D.items) {
+    const c = el('circle', { cx: it.cur[0], cy: -it.cur[1], r: 11 * mpp(), fill: 'transparent', 'data-n': it.n, style: 'cursor:pointer' }, gDots);
+    const t = el('title', {}, c); t.textContent = it.n + '. ' + (it.kind === 'dublura' ? it.drop_name : it.name);
+  }
+}
+function drawSel() {
+  gSel.innerHTML = '';
+  const it = D.items.find((i) => i.n === sel);
+  if (!it) return;
+  const k = mpp();
+  for (let i = 0; i < it.pts.length; i += 2) el('circle', { cx: it.pts[i], cy: -it.pts[i + 1], r: 2.4 * k, fill: 'var(--red)', 'fill-opacity': '.45' }, gSel);
+  if (it.gtfs) { const [x, y] = [it.gtfs[0], -it.gtfs[1]], s = 6 * k; el('path', { d: `M${x - s} ${y - s}L${x + s} ${y + s}M${x - s} ${y + s}L${x + s} ${y - s}`, stroke: 'var(--violet)', 'stroke-width': '2.5', 'vector-effect': 'non-scaling-stroke' }, gSel); }
+  if (it.osm) el('circle', { cx: it.osm[0], cy: -it.osm[1], r: 8 * k, fill: 'none', stroke: 'var(--green)', 'stroke-width': '2.5', 'vector-effect': 'non-scaling-stroke' }, gSel);
+  if (it.new) el('line', { x1: it.cur[0], y1: -it.cur[1], x2: it.new[0], y2: -it.new[1], stroke: '#007dc9', 'stroke-width': '2', 'stroke-dasharray': '6 4', 'vector-effect': 'non-scaling-stroke', 'marker-end': 'url(#arr)' }, gSel);
+  const b = (it.bearing || 0) * Math.PI / 180;
+  el('line', { x1: it.cur[0], y1: -it.cur[1], x2: it.cur[0] + Math.sin(b) * 22 * k, y2: -it.cur[1] - Math.cos(b) * 22 * k, stroke: '#111', 'stroke-width': '3', 'vector-effect': 'non-scaling-stroke' }, gSel);
+  const s = 6 * k;
+  el('rect', { x: it.cur[0] - s, y: -it.cur[1] - s, width: 2 * s, height: 2 * s, fill: '#111', stroke: '#fff', 'stroke-width': '2', 'vector-effect': 'non-scaling-stroke' }, gSel);
+  if (it.new) el('circle', { cx: it.new[0], cy: -it.new[1], r: 7.5 * k, fill: it.kind === 'dublura' ? 'var(--teal)' : it.kind === 'verifica' ? 'var(--orange)' : '#007dc9', stroke: '#fff', 'stroke-width': '2.5', 'vector-effect': 'non-scaling-stroke' }, gSel);
+  const lab = el('text', { x: it.cur[0] + 12 * k, y: -it.cur[1] + 18 * k, 'font-size': 13 * k, 'font-weight': '600', fill: 'var(--ink)', 'paint-order': 'stroke', stroke: 'var(--map)', 'stroke-width': 4 * k }, gSel);
+  lab.textContent = it.kind === 'dublura' ? it.drop_name : it.name;
+  // scara: 50 m
+  const vb = svg.viewBox.baseVal, x0 = vb.x + 16 * k, y0 = vb.y + 34 * k;
+  el('line', { x1: x0, y1: y0, x2: x0 + 50, y2: y0, stroke: 'var(--ink)', 'stroke-width': '3', 'vector-effect': 'non-scaling-stroke' }, gSel);
+  const st = el('text', { x: x0, y: y0 - 8 * k, 'font-size': 12 * k, fill: 'var(--mut)' }, gSel); st.textContent = '50 m';
+}
+function fitAll() {
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const p of D.plats) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
+  const ar = svg.clientHeight / Math.max(1, svg.clientWidth);
+  view = { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, w: Math.max(x1 - x0, (y1 - y0) / ar) * 1.06 };
+  setView();
+}
+function fitItem(it) {
+  const a = it.cur, b = it.new || it.cur;
+  const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+  view = { cx: (a[0] + b[0]) / 2, cy: (a[1] + b[1]) / 2, w: Math.max(260, 2.4 * d + 140) };
+  setView();
+}
+function select(n, fromMap) {
+  sel = n;
+  const it = D.items.find((i) => i.n === n);
+  if (it) { const t = TABS.find((x) => x.kinds.includes(it.kind)); if (t && t.id !== tab) { tab = t.id; renderTabs(); } fitItem(it); }
+  renderList(); renderDetail();
+  if (fromMap) { const r = document.querySelector(`.row[data-n="${n}"]`); if (r) r.scrollIntoView({ block: 'nearest' }); }
+}
+// pan / zoom
+const ptrs = new Map(); let last = null, pinch = null, moved = false;
+const toWorld = (ev) => { const r = svg.getBoundingClientRect(), k = mpp(), h = view.w * (svg.clientHeight / svg.clientWidth); return [view.cx - view.w / 2 + (ev.clientX - r.left) * k, view.cy + h / 2 - (ev.clientY - r.top) * k]; };
+function zoomAt(f, wx, wy) { view.cx = wx + (view.cx - wx) * f; view.cy = wy + (view.cy - wy) * f; view.w = Math.min(30000, Math.max(80, view.w * f)); setView(); }
+svg.addEventListener('wheel', (e) => { e.preventDefault(); const [x, y] = toWorld(e); zoomAt(Math.exp(e.deltaY * 0.0015), x, y); }, { passive: false });
+svg.addEventListener('pointerdown', (e) => { svg.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]); last = [e.clientX, e.clientY]; moved = false; if (ptrs.size === 2) { const [p, q] = [...ptrs.values()]; pinch = Math.hypot(p[0] - q[0], p[1] - q[1]); } svg.classList.add('drag'); });
+svg.addEventListener('pointermove', (e) => {
+  if (!ptrs.has(e.pointerId)) return;
+  ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+  if (ptrs.size === 2 && pinch) { const [p, q] = [...ptrs.values()]; const d = Math.hypot(p[0] - q[0], p[1] - q[1]); const mid = { clientX: (p[0] + q[0]) / 2, clientY: (p[1] + q[1]) / 2 }; const [x, y] = toWorld(mid); zoomAt(pinch / d, x, y); pinch = d; moved = true; return; }
+  const k = mpp(); const dx = e.clientX - last[0], dy = e.clientY - last[1];
+  if (Math.abs(dx) + Math.abs(dy) > 2) moved = true;
+  view.cx -= dx * k; view.cy += dy * k; last = [e.clientX, e.clientY]; setView();
+});
+const up = (e) => { ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch = null; if (!ptrs.size) svg.classList.remove('drag'); };
+svg.addEventListener('pointerup', (e) => { up(e); if (!moved) { const t = e.target.closest ? e.target.closest('[data-n]') : null; if (t) select(+t.getAttribute('data-n'), true); } });
+svg.addEventListener('pointercancel', up);
+$('#zin').addEventListener('click', () => zoomAt(0.6, view.cx, view.cy));
+$('#zout').addEventListener('click', () => zoomAt(1.6, view.cx, view.cy));
+$('#all').addEventListener('click', () => { sel = null; renderList(); renderDetail(); fitAll(); });
+$('#tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (!b) return; tab = b.dataset.tab; renderTabs(); renderList(); });
+$('#list').addEventListener('change', (e) => { const i = e.target.closest('input[data-n]'); if (!i) return; choice[i.dataset.n] = i.checked; save(); answer(); });
+$('#list').addEventListener('click', (e) => { if (e.target.closest('.sw')) return; const r = e.target.closest('.row'); if (r) select(+r.dataset.n); });
+$('#copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText($('#ans').textContent); $('#copied').textContent = 'Copiat.'; } catch (e) { $('#copied').textContent = 'Nu am putut copia: selectează textul și copiază-l manual.'; } });
+new ResizeObserver(() => { if (D) setView(); }).observe(svg);
+
+function siteLines() {
+  $('#lines').innerHTML = D.site.filter((r) => r.only_site.length || r.only_gtfs.length).map((r) =>
+    `<p><b>Linia ${esc(r.line)}</b> – doar pe site: ${r.only_site.length ? esc(r.only_site.join(', ')) : '–'}; doar în datele aplicației: ${r.only_gtfs.length ? esc(r.only_gtfs.join(', ')) : '–'}</p>`).join('');
+}
+fetch('review.json').then((r) => r.json()).then((d) => {
+  D = d; figs(); renderTabs(); renderList(); renderDetail(); buildMap(); fitAll(); answer(); siteLines();
+}).catch(() => { $('#list').innerHTML = '<p class="empty">Datele nu s-au încărcat. Reîncarcă pagina.</p>'; });
+}
+</script>
+</body>
+</html>

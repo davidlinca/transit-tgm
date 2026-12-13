@@ -1,0 +1,8 @@
+# Scoate rândurile JSON din răspunsul salvat al instrumentului SQL (Supabase MCP).
+# Folosire: python3 -I extract.py <raspuns.txt> <iesire.json>
+import json, re, sys
+raw = json.load(open(sys.argv[1]))['result']
+m = re.search(r'<untrusted-data-[^>]+>\s*(\[.*\])\s*</untrusted-data', raw, re.S)
+rows = json.loads(m.group(1))
+json.dump(rows, open(sys.argv[2], 'w'))
+print(sys.argv[2], len(rows), 'rânduri')
