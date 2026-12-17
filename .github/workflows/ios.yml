@@ -1,0 +1,93 @@
+# Build + teste pentru aplicația iOS (ios/), pe un Mac din GitHub Actions.
+# Rulează la fiecare push pe un branch claude/** care atinge ios/ (main nu e atins de aici) sau la cerere.
+name: iOS
+
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['ios/**', '.github/workflows/ios.yml']
+  workflow_dispatch:
+    inputs:
+      screenshots:
+        description: 'Capturi și video din Simulator'
+        type: boolean
+        default: false
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Xcode și Simulator
+        id: env
+        run: |
+          xcodebuild -version
+          ls -d /Applications/Xcode*.app
+          # cel mai nou iPhone disponibil (simulator)
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json,sys
+          d=json.load(sys.stdin)["devices"]
+          best=None
+          for rt,devs in d.items():
+              if "iOS" not in rt: continue
+              v=tuple(int(x) for x in rt.split("iOS-")[-1].split("-"))
+              for x in devs:
+                  if x["name"].startswith("iPhone") and "Pro" in x["name"] and "Max" not in x["name"]:
+                      k=(v,x["name"])
+                      if best is None or k>best[0]: best=(k,x["udid"])
+          print(best[1] if best else "")')
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          xcrun simctl list devices available | grep "$UDID"
+
+      - name: XcodeGen
+        run: |
+          brew install xcodegen >/dev/null
+          cd ios && xcodegen
+
+      - name: Build
+        run: |
+          cd ios
+          set -o pipefail
+          xcodebuild build-for-testing -project TransitTGM.xcodeproj -scheme TransitTGM \
+            -destination "id=${{ steps.env.outputs.udid }}" -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO 2>&1 | tee build.log | grep -E "error:|warning:|BUILD" || true
+          grep -q "TEST BUILD SUCCEEDED\|BUILD SUCCEEDED" build.log
+
+      - name: Erori (rezumat)
+        if: failure()
+        run: |
+          cd ios
+          { echo "## Erori de compilare"; echo '```'; grep -E "^/.*error:" build.log | sed "s#$PWD/##" | sort -u | head -80; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          grep -E "^/.*error:" build.log | sed "s#$PWD/##" | sort -u | head -80
+
+      - name: Teste unitare
+        run: |
+          cd ios
+          set -o pipefail
+          xcodebuild test-without-building -project TransitTGM.xcodeproj -scheme TransitTGM \
+            -destination "id=${{ steps.env.outputs.udid }}" -derivedDataPath build -only-testing:TransitTGMTests \
+            -resultBundlePath build/tests.xcresult CODE_SIGNING_ALLOWED=NO 2>&1 | tee test.log | grep -E "Test Case .* failed|error:|Executed|TEST" || true
+          grep -q "TEST EXECUTE SUCCEEDED\|\*\* TEST SUCCEEDED" test.log
+
+      - name: Teste picate (rezumat)
+        if: failure()
+        run: |
+          cd ios
+          { echo "## Teste picate"; echo '```'; grep -E "error:|failed" test.log | sed "s#$PWD/##" | head -60; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Jurnale
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs
+          path: |
+            ios/build.log
+            ios/test.log
+          if-no-files-found: ignore
+          retention-days: 7
