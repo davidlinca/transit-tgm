@@ -149,7 +149,7 @@ final class MapCoordinator: NSObject, MKMapViewDelegate {
             map.layoutMargins = UIEdgeInsets(top: 8, left: 10, bottom: bottom, right: 10)
         }
         let isCovered = app.detent == .large || app.searching
-        if isCovered != covered { covered = isCovered; updatePulse(); updateFrameRate() }
+        if isCovered != covered { covered = isCovered; updatePulse(); updateFrameRate(); coveredChanged() }
 
         // stațiile orașului (ascunse cât e aleasă o linie) și linia aleasă
         let line = app.lineFilter
@@ -307,11 +307,30 @@ final class MapCoordinator: NSObject, MKMapViewDelegate {
         return l.coordinate
     }
 
-    /// Economie: punctul albastru (și GPS-ul) doar 30 s după „locația mea”; altfel cât e harta pe ecran.
+    /// Economie: punctul albastru (și GPS-ul) doar 30 s după „locația mea”; altfel cât e harta pe ecran. Cu harta
+    /// acoperită de foaie mai mult de 20 s, GPS-ul hărții se oprește (revine imediat ce se vede harta).
     func applyUserLocation() {
         guard let map else { return }
-        let on = location.authorized && (energy != .economy || (locateUntil.map { $0 > Date() } ?? false))
+        let on = location.authorized && !hiddenLong && (energy != .economy || (locateUntil.map { $0 > Date() } ?? false))
         if map.showsUserLocation != on { map.showsUserLocation = on }
+    }
+
+    private var hiddenLong = false
+    private var hideWork: DispatchWorkItem?
+    private func coveredChanged() {
+        hideWork?.cancel()
+        if covered {
+            let w = DispatchWorkItem { [weak self] in
+                guard let self, self.covered else { return }
+                self.hiddenLong = true
+                self.applyUserLocation()
+            }
+            hideWork = w
+            DispatchQueue.main.asyncAfter(deadline: .now() + 20, execute: w)
+        } else if hiddenLong {
+            hiddenLong = false
+            applyUserLocation()
+        }
     }
 
     func mapView(_ mapView: MKMapView, didUpdate userLocation: MKUserLocation) {

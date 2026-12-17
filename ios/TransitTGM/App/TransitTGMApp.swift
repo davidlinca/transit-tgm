@@ -71,6 +71,9 @@ struct RootView: View {
             favs.publish()
         }
         .onOpenURL { app.handle($0, catalog: catalog) }
+        // o atingere de confirmare când alegi ceva pe hartă (ca în Apple Maps)
+        .sensoryFeedback(.selection, trigger: app.selectedVehicleID)
+        .sensoryFeedback(.selection, trigger: app.selectedStop?.platform_id)
         // Datele live (push + listă) cât e harta pe ecran și aplicația activă; în fundal: fără date, fără GPS.
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active {

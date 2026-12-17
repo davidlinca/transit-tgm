@@ -14,13 +14,15 @@ on:
         default: false
 
 concurrency:
-  group: ios-${{ github.ref }}
+  group: ios-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
   build:
     runs-on: macos-26
     timeout-minutes: 45
+    permissions:
+      contents: write          # capturile merg pe branch-ul „capturi” (artefactele nu se pot descărca de oriunde)
     steps:
       - uses: actions/checkout@v4
 
@@ -86,7 +88,7 @@ jobs:
           set -o pipefail
           xcodebuild test-without-building -project TransitTGM.xcodeproj -scheme TransitTGM \
             -destination "id=${{ steps.env.outputs.udid }}" -derivedDataPath build -only-testing:TransitTGMTests \
-            -resultBundlePath build/tests.xcresult CODE_SIGNING_ALLOWED=NO 2>&1 | tee test.log | grep -E "Test Case .* failed|error:|Executed|TEST" || true
+            -resultBundlePath build/tests.xcresult CODE_SIGNING_ALLOWED=NO 2>&1 | tee test.log | grep -E "Test Case .* failed|error:|Executed|TEST|Test Suite .* (passed|failed)" || true
           grep -q "TEST EXECUTE SUCCEEDED\|\*\* TEST SUCCEEDED" test.log
 
       - name: Teste picate (rezumat)
@@ -119,6 +121,32 @@ jobs:
           mkdir -p build/shots
           xcrun xcresulttool export attachments --path build/ui.xcresult --output-path build/shots || true
           ls -la build/shots
+          # capturile (cu numele din test) + video-ul pe branch-ul „capturi”, suprascris la fiecare rulare
+          OUT=$(mktemp -d)
+          python3 - build/shots "$OUT" <<'PY'
+          import json, os, shutil, sys
+          src, out = sys.argv[1], sys.argv[2]
+          try:
+              m = json.load(open(os.path.join(src, "manifest.json")))
+          except Exception:
+              m = []
+          n = 0
+          for test in m:
+              for a in test.get("attachments", []):
+                  f = a.get("exportedFileName"); name = a.get("suggestedHumanReadableName") or f
+                  if f and os.path.exists(os.path.join(src, f)):
+                      base = name.split("_")[0] if name.startswith(tuple("0123456789")) else name
+                      shutil.copy(os.path.join(src, f), os.path.join(out, base.replace(" ", "-") + os.path.splitext(f)[1]))
+                      n += 1
+          print("capturi:", n)
+          PY
+          cp build/tur.mp4 "$OUT/" 2>/dev/null || true
+          cp ui.log "$OUT/" 2>/dev/null || true
+          cd "$OUT"
+          git init -q -b capturi
+          git -c user.name="iOS CI" -c user.email="ci@users.noreply.github.com" add -A
+          git -c user.name="iOS CI" -c user.email="ci@users.noreply.github.com" commit -q -m "Capturi ${GITHUB_SHA::7}"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" capturi
 
       - name: Capturi (artefact)
         if: ${{ !cancelled() && steps.build.outcome == 'success' && github.event_name == 'workflow_dispatch' && inputs.screenshots }}

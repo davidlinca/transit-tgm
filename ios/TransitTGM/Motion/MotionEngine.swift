@@ -111,7 +111,13 @@ final class MotionEngine {
     private func project(_ sid: String?, _ lat: Double, _ lon: Double, near: Double?) -> Double? {
         guard let sid, let shape = shapes.shapes[sid] else { return nil }
         let p = CLLocationCoordinate2D(latitude: lat, longitude: lon)
-        guard let pr = shape.project(p, near: near) ?? shape.project(p), pr.dist <= 60 else { return nil }
+        if let near {
+            if let pr = shape.project(p, near: near), pr.dist <= 60 { return pr.along }
+            // a sărit peste fereastra de ±400 m (sursa a înghețat ~1,5 min): prima trecere pe lângă punct de aici
+            // înainte – nu „în afara traseului” (înainte: linie dreaptă până la poziția următoare, 17 dec)
+            if let a = shape.projectAhead(p, from: max(0, near - 100), maxDist: 60) { return a }
+        }
+        guard let pr = shape.project(p), pr.dist <= 60 else { return nil }
         return pr.along
     }
 
