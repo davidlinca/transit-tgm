@@ -60,7 +60,8 @@ final class BusAnnotationView: MKAnnotationView {
         frame = CGRect(x: 0, y: 0, width: 44, height: 44)
         canShowCallout = false
         displayPriority = .required
-        collisionMode = .circle
+        // autobuzele nu ascund stațiile când trec pe lângă ele (ar pâlpâi); sunt oricum desenate deasupra
+        collisionMode = .none
         zPriority = MKAnnotationViewZPriority(rawValue: 600)
         isAccessibilityElement = true
         accessibilityTraits = .button

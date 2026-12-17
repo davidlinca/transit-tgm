@@ -311,6 +311,7 @@ final class PulseView: MKAnnotationView {
         isEnabled = false
         canShowCallout = false
         displayPriority = .required
+        collisionMode = .none                 // unda nu ascunde stațiile pe lângă care trece
         zPriority = .min
         isAccessibilityElement = false
         for i in 0..<Self.parts {

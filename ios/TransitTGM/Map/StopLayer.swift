@@ -216,6 +216,9 @@ final class StopController {
     weak var map: MKMapView?
     private var city: [String: StopAnnotation] = [:]
     private var cityKey = ""
+    /// Stațiile orașului sunt pe hartă doar de la zoom 13,5 (de departe nu se văd oricum): fără ~600 de view-uri
+    /// ascunse pe care MapKit să le așeze și să le compare la fiecare mișcare a hărții.
+    private var cityOnMap = false
     private var line: [StopAnnotation] = []
     private(set) var lineKey: String?
     private var zoom: Double = 13
@@ -233,8 +236,24 @@ final class StopController {
         guard key != cityKey, let map else { return }
         cityKey = key
         map.removeAnnotations(Array(city.values))
+        cityOnMap = false
         city = Dictionary(platforms.map { ($0.platform_id, StopAnnotation($0)) }, uniquingKeysWith: { a, _ in a })
-        map.addAnnotations(Array(city.values))
+        updateCityVisibility()
+    }
+
+    /// Cu histerezis (intră la 13,5, iese sub 13,2), ca să nu pâlpâie la limită; stația aleasă rămâne mereu.
+    private func updateCityVisibility() {
+        guard let map, !city.isEmpty else { return }
+        let want = cityOnMap ? zoom >= 13.2 : zoom >= 13.5
+        guard want != cityOnMap else { return }
+        cityOnMap = want
+        let onMap = Set(map.annotations.compactMap { ($0 as? StopAnnotation).map(ObjectIdentifier.init) })
+        if want {
+            map.addAnnotations(city.values.filter { !onMap.contains(ObjectIdentifier($0)) })
+        } else {
+            let selected = Set(map.selectedAnnotations.compactMap { ($0 as? StopAnnotation).map(ObjectIdentifier.init) })
+            map.removeAnnotations(city.values.filter { !selected.contains(ObjectIdentifier($0)) })
+        }
     }
 
     /// Stațiile liniei alese (sensul ales), în ordine; nil = nicio linie.
@@ -250,8 +269,11 @@ final class StopController {
     /// Adnotarea unei stații (a liniei, dacă e aleasă una, altfel a orașului); dacă nu e pe hartă, o adăugăm.
     func annotation(for p: Platform) -> StopAnnotation? {
         if let a = line.first(where: { $0.platform.platform_id == p.platform_id }) { return a }
-        if let a = city[p.platform_id] { return a }
         guard let map else { return nil }
+        if let a = city[p.platform_id] {
+            if !cityOnMap, !map.annotations.contains(where: { $0 === a }) { map.addAnnotation(a) }   // de departe: doar ea
+            return a
+        }
         let a = StopAnnotation(p)
         city[p.platform_id] = a
         map.addAnnotation(a)
@@ -266,6 +288,7 @@ final class StopController {
     func cameraChanged(zoom z: Double) {
         let old = zoom
         zoom = z
+        updateCityVisibility()
         guard let map else { return }
         let changed = [13.5, 16.5, 16, 14, 11.5].contains { (old < $0) != (z < $0) }
         guard changed else { return }

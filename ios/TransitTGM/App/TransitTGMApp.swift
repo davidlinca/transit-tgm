@@ -58,7 +58,7 @@ struct RootView: View {
             SheetRoot()
                 .presentationDetents(AppState.detents, selection: $app.detent)
                 .presentationBackgroundInteraction(.enabled(upThrough: AppState.half))
-                .presentationContentInteraction(.scrolls)
+                .presentationContentInteraction(.resizes)        // trasă pe listă, foaia urcă întâi (ca în Apple Maps)
                 .presentationDragIndicator(.visible)
                 .interactiveDismissDisabled()
                 .environment(live).environment(app).environment(location).environment(catalog)
