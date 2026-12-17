@@ -51,6 +51,7 @@ final class FavoritesStore {
     private func publishShared() {
         guard defaults == .standard else { return }
         let next = Self.shared(stops, platforms: platforms)
+        QuickActions.update(saved: next)                       // apăsarea lungă pe iconiță: primele 3 stații
         guard next != SharedStore.savedStops() else { return }
         SharedStore.setSavedStops(next)
         WidgetCenter.shared.reloadAllTimelines()

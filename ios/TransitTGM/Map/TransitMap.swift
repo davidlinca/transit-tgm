@@ -54,7 +54,7 @@ final class MapCoordinator: NSObject, MKMapViewDelegate {
     private(set) weak var map: MKMapView?
 
     var diag = false
-    var reduceMotion = false { didSet { updatePulse() } }
+    var reduceMotion = false { didSet { updatePulse(); routes.reduceMotion = reduceMotion } }
     var energy: EnergyMode = .normal {
         didSet {
             guard energy != oldValue else { return }
@@ -166,6 +166,7 @@ final class MapCoordinator: NSObject, MKMapViewDelegate {
             }
             let color = UIColor(hex: line?.display_color) ?? .systemTeal
             let rect = routes.setLine(key: pattern == nil ? nil : lineKey, coords: coords, color: color)
+            if routes.drawing { updateFrameRate() }                  // desenarea traseului: cadre imediat, nu la secunda următoare
             stops.setLine(key: pattern == nil ? nil : lineKey, stops: lineStops, color: line?.display_color ?? "#0F766E")
             buses.sync(now: Date().timeIntervalSince1970)
             let fitKey = line.map { "\($0.route_id)|\(pattern?.direction_id ?? -1)" }
@@ -267,8 +268,9 @@ final class MapCoordinator: NSObject, MKMapViewDelegate {
         let now = Date().timeIntervalSince1970 + (l.targetTimestamp - t0)
         let moved = buses.render(l.targetTimestamp, now: now)
         let pulsed = pulse.render(l.targetTimestamp)
-        MapDiagnostics.shared.frame(ms: (CACurrentMediaTime() - t0) * 1000, updated: moved || pulsed, buses: buses.drawn)
-        let anim = buses.animating || pulse.wantsFrames
+        let drew = routes.animateDraw(l.targetTimestamp)
+        MapDiagnostics.shared.frame(ms: (CACurrentMediaTime() - t0) * 1000, updated: moved || pulsed || drew, buses: buses.drawn)
+        let anim = buses.animating || pulse.wantsFrames || routes.drawing
         if anim != lastAnimating { lastAnimating = anim; updateFrameRate() }
     }
 
@@ -280,6 +282,7 @@ final class MapCoordinator: NSObject, MKMapViewDelegate {
         var fps = FrameRate.buses(maxSpeed: buses.maxVisibleSpeed, metersPerPoint: mpp, mode: energy,
                                   animating: buses.animating, cameraMoving: cameraMoving, covered: covered)
         if pulse.wantsFrames { fps = max(fps, energy == .fluid ? 60 : 30) }
+        if routes.drawing { fps = max(fps, 60) }                     // traseul nou se desenează (0,7 s)
         MapDiagnostics.shared.target(fps: fps, speed: buses.maxVisibleSpeed, dodging: buses.dodging,
                                      zoom: MapMath.zoom(metersPerPoint: mpp, latitude: map.centerCoordinate.latitude))
         guard fps != lastFPS else { return }

@@ -6,6 +6,9 @@ final class RoutePolyline: MKPolyline {
     enum Role { case casing, line, faded, aheadCasing, ahead }
     var role: Role = .line
     var color: UIColor = .systemTeal
+    /// Traseul nou al liniei se „desenează” de la capăt la capăt (ca rutele din Apple Maps): pornește gol.
+    var drawsIn = false
+    private(set) weak var renderer: MKPolylineRenderer?
 
     static func make(_ coords: [CLLocationCoordinate2D], role: Role, color: UIColor) -> RoutePolyline {
         let p = RoutePolyline(coordinates: coords, count: coords.count)
@@ -27,6 +30,8 @@ final class RoutePolyline: MKPolyline {
         case .aheadCasing: r.strokeColor = casing; r.lineWidth = 11
         case .ahead: r.strokeColor = color; r.lineWidth = 7
         }
+        if drawsIn { r.strokeEnd = 0 }
+        renderer = r
         return r
     }
 }
@@ -50,6 +55,10 @@ final class RouteController {
     private var bubbleOnMap = false
     /// Drumul rămas până la stația ta (pentru unda pe rută), sau nil.
     private(set) var pulseRange: (key: String, shapeID: String, from: Double, to: Double)?
+    /// Desenarea traseului nou (0,7 s, încetinește spre final); fără ea cu Reduce Motion.
+    private var drawStart: CFTimeInterval?
+    var reduceMotion = false
+    var drawing: Bool { drawStart != nil }
 
     init(live: LiveStore, app: AppState) { self.live = live; self.app = app }
 
@@ -63,9 +72,30 @@ final class RouteController {
         lineOverlays = []
         guard key != nil, coords.count > 1 else { return nil }
         lineOverlays = [RoutePolyline.make(coords, role: .casing, color: color), RoutePolyline.make(coords, role: .line, color: color)]
+        let animate = !reduceMotion && !UIAccessibility.isReduceMotionEnabled
+        for o in lineOverlays { o.drawsIn = animate }
+        drawStart = animate ? CACurrentMediaTime() : nil
         map.addOverlays(lineOverlays, level: .aboveRoads)
         let fitKey = key?.split(separator: "|").prefix(2).joined(separator: "|")
         return fitKey != fitKeyOld ? lineOverlays[1].boundingMapRect : nil
+    }
+
+    /// Un cadru din desenarea traseului: true cât timp mai e de desenat.
+    @discardableResult
+    func animateDraw(_ t: CFTimeInterval) -> Bool {
+        guard let start = drawStart else { return false }
+        let u = min(1, max(0, (t - start) / 0.7))
+        let e = CGFloat(1 - pow(1 - u, 3))
+        for o in lineOverlays {
+            guard let r = o.renderer else { continue }
+            r.strokeEnd = e
+            r.setNeedsDisplay()
+        }
+        if u >= 1 {
+            drawStart = nil
+            for o in lineOverlays { o.drawsIn = false }
+        }
+        return true
     }
 
     private func redraw() {

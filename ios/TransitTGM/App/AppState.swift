@@ -29,6 +29,8 @@ final class AppState {
     /// „Locația mea” (butonul de pe hartă) și dacă harta te urmărește acum (butonul plin).
     var locateTick = 0
     var cameraOnMe = false
+    /// Un link primit cu aplicația deja deschisă (acțiunile de pe iconiță) – îl tratează RootView.
+    var incomingURL: URL?
 
     /// Autobuzul ales e urmărit de cameră.
     var following = false
@@ -174,6 +176,7 @@ final class AppState {
             goHome()
             follow(vehicle: id, to: stopID.flatMap { catalog.platform($0) }, arrival: nil, source: nil)
         case "home": goHome()
+        case "search": goHome(); searching = true
         default: break
         }
     }

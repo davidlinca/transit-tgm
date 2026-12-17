@@ -3,6 +3,7 @@ import MapKit
 
 @main
 struct TransitTGMApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate      // acțiunile de pe iconiță
     @State private var live = LiveStore()
     @State private var app = AppState()
     @State private var location = LocationService()
@@ -69,8 +70,15 @@ struct RootView: View {
             await catalog.load()
             favs.refresh(from: catalog.platforms)
             favs.publish()
+            // pornită dintr-un link (widget, Live Activity, iconiță) înainte să avem stațiile: îl tratăm acum
+            if let u = QuickActions.pendingURL { QuickActions.pendingURL = nil; app.handle(u, catalog: catalog) }
         }
-        .onOpenURL { app.handle($0, catalog: catalog) }
+        .onOpenURL { url in open(url) }
+        .onChange(of: app.incomingURL) { _, url in
+            guard let url else { return }
+            app.incomingURL = nil
+            open(url)
+        }
         // o atingere de confirmare când alegi ceva pe hartă (ca în Apple Maps)
         .sensoryFeedback(.selection, trigger: app.selectedVehicleID)
         .sensoryFeedback(.selection, trigger: app.selectedStop?.platform_id)
@@ -94,6 +102,11 @@ struct RootView: View {
         // Live Activity: minutele de pe ecranul de blocare urmează estimarea din aplicație
         .onChange(of: app.followStop) { _, fs in activities.update(follow: fs, vehicleID: app.selectedVehicleID, remaining: app.followRemaining) }
         .onChange(of: app.followRemaining) { _, m in activities.update(follow: app.followStop, vehicleID: app.selectedVehicleID, remaining: m) }
+    }
+
+    /// Un link al aplicației; dacă stațiile nu s-au încărcat încă (pornire la rece), așteaptă încărcarea.
+    private func open(_ url: URL) {
+        if catalog.platforms.isEmpty { QuickActions.pendingURL = url } else { app.handle(url, catalog: catalog) }
     }
 
     /// Foaia sus (harta acoperită) mai mult de 20 s → oprim pozițiile live (radio-ul și bateria); revin imediat ce
