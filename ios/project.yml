@@ -1,27 +1,43 @@
-# Aplicația iOS nativă (Swift + SwiftUI + MapLibre Native). Proiectul Xcode se generează din acest fișier:
+# Aplicația iOS nativă (Swift + SwiftUI + MapKit, iOS 26). Proiectul Xcode se generează din acest fișier:
 #   brew install xcodegen   (o singură dată)
 #   cd ios && xcodegen && open TransitTGM.xcodeproj
-# Nu edita TransitTGM.xcodeproj de mână – se regenerează (și e ignorat de git).
+# Nu edita TransitTGM.xcodeproj de mână – se regenerează (și e ignorat de git, la fel Info.plist și .entitlements).
+# Build + teste la fiecare push pe un branch claude/**: .github/workflows/ios.yml (GitHub Actions, macOS 26).
 name: TransitTGM
 options:
   bundleIdPrefix: ro.transittgm
   deploymentTarget:
-    iOS: "17.0"
-packages:
-  MapLibre:
-    url: https://github.com/maplibre/maplibre-gl-native-distribution
-    from: "6.0.0"
+    iOS: "26.0"
+  # textele sunt în română: și cele ale sistemului din aplicație („Anulează”, meniurile) vin în română
+  developmentLanguage: ro
+  createIntermediateGroups: true
+settings:
+  base:
+    DEVELOPMENT_TEAM: JL7BA3QH69
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1"
+    MARKETING_VERSION: "0.2"
+    CURRENT_PROJECT_VERSION: "2"
 targets:
   TransitTGM:
     type: application
     platform: iOS
-    sources: [TransitTGM]
+    sources:
+      - TransitTGM
+      - Shared
     dependencies:
-      - package: MapLibre
-    # ⌘U rulează testele unitare (TransitTGMTests)
+      - target: TransitTGMWidgets
+    entitlements:
+      path: TransitTGM/TransitTGM.entitlements
+      properties:
+        # stațiile salvate, împărțite cu widget-ul și Control Center
+        com.apple.security.application-groups: [group.ro.transittgm.app]
+    # ⌘U rulează testele unitare (TransitTGMTests); capturile de ecran: TransitTGMUITests
     scheme:
       testTargets:
         - TransitTGMTests
+        - TransitTGMUITests
     info:
       path: TransitTGM/Info.plist
       properties:
@@ -29,12 +45,18 @@ targets:
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSLocationWhenInUseUsageDescription: "Transit TGM folosește locația ca să-ți arate stațiile din apropiere și unde ești pe hartă față de autobuze. Locația rămâne pe telefon."
-        # „Locație aproximativă” aleasă de utilizator: pe hartă cerem precizie completă temporar (o dată pe sesiune)
+        # „Locație aproximativă” aleasă de utilizator: la „Locația mea” cerem precizie completă temporar
         NSLocationTemporaryUsageDescriptionDictionary:
           HartaPrecisa: "Ca să vezi exact unde ești față de autobuz și stație. Locația rămâne pe telefon."
         ITSAppUsesNonExemptEncryption: false
-        # modul Fluid: harta și autobuzele pot folosi 120 Hz pe ecranele ProMotion
+        # autobuzele se pot mișca la 120 Hz pe ecranele ProMotion (doar când e nevoie – vezi FrameRate)
         CADisableMinimumFrameDurationOnPhone: true
+        # Live Activity: autobuzul tău pe ecranul de blocare și în Dynamic Island
+        NSSupportsLiveActivities: true
+        # link-urile aplicației: widget, Live Activity, Control Center, Comenzi rapide
+        CFBundleURLTypes:
+          - CFBundleURLName: ro.transittgm.app
+            CFBundleURLSchemes: [transittgm]
         # fontul Onest (SIL OFL), inclus în aplicație
         UIAppFonts:
           - Onest-Regular.ttf
@@ -45,13 +67,42 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ro.transittgm.app
-        MARKETING_VERSION: "0.1"
-        CURRENT_PROJECT_VERSION: "1"
-        SWIFT_VERSION: "5.10"
-        TARGETED_DEVICE_FAMILY: "1"
-        CODE_SIGN_STYLE: Automatic
-  # Testele unitare (9 dec): logica fără rețea – mișcarea autobuzelor (Kalman, niciodată înapoi), traseele,
-  # textele de sosire, regula de apăsare, camera, bugetul de imagini, macheta 3D. Rulare: ⌘U în Xcode.
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+
+  # Widget-ul „Stația mea”, Live Activity (autobuzul tău) și butonul din Control Center.
+  TransitTGMWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - TransitTGMWidgets
+      - Shared
+      - path: TransitTGM/UI/Fonts.swift
+      - path: TransitTGM/Fonts
+        buildPhase: resources
+    entitlements:
+      path: TransitTGMWidgets/TransitTGMWidgets.entitlements
+      properties:
+        com.apple.security.application-groups: [group.ro.transittgm.app]
+    info:
+      path: TransitTGMWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Transit TGM
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+        UIAppFonts:
+          - Onest-Regular.ttf
+          - Onest-Medium.ttf
+          - Onest-SemiBold.ttf
+          - Onest-Bold.ttf
+          - Onest-ExtraBold.ttf
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ro.transittgm.app.widgets
+        APPLICATION_EXTENSION_API_ONLY: YES
+
+  # Testele unitare: logica fără rețea – mișcarea autobuzelor (Kalman, niciodată înapoi), traseele, textele de
+  # sosire, camera, ocolirea autobuzelor, navigarea din foaie, Live Activity. Rulare: ⌘U în Xcode.
   TransitTGMTests:
     type: bundle.unit-test
     platform: iOS
@@ -61,7 +112,16 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ro.transittgm.app.tests
-        GENERATE_INFOPLIST_FILE: "YES"
-        SWIFT_VERSION: "5.10"
-        TARGETED_DEVICE_FAMILY: "1"
-        CODE_SIGN_STYLE: Automatic
+        GENERATE_INFOPLIST_FILE: YES
+
+  # Capturi de ecran / video din Simulator (rulate în CI la cerere).
+  TransitTGMUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [TransitTGMUITests]
+    dependencies:
+      - target: TransitTGM
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ro.transittgm.app.uitests
+        GENERATE_INFOPLIST_FILE: YES

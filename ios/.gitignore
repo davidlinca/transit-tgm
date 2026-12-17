@@ -3,3 +3,6 @@ TransitTGM/Info.plist
 build/
 DerivedData/
 *.xcuserstate
+TransitTGM/TransitTGM.entitlements
+TransitTGMWidgets/Info.plist
+TransitTGMWidgets/TransitTGMWidgets.entitlements

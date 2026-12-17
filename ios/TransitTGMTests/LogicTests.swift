@@ -123,21 +123,21 @@ final class TextTests: XCTestCase {
     }
 
     func testUpdatedText() {
-        XCTAssertEqual(VehiclePanelContent.updatedText(age: 8), "actualizat acum 8 s")
-        XCTAssertEqual(VehiclePanelContent.updatedText(age: 125), "actualizat acum 2 min")
-        XCTAssertEqual(VehiclePanelContent.updatedText(age: .infinity), "actualizat acum 0 s")
-        XCTAssertEqual(VehiclePanelContent.updatedText(age: .nan), "actualizat acum 0 s")
-        XCTAssertEqual(VehiclePanelContent.updatedText(age: -3), "actualizat acum 0 s")
+        XCTAssertEqual(VehicleView.updatedText(age: 8), "actualizat acum 8 s")
+        XCTAssertEqual(VehicleView.updatedText(age: 125), "actualizat acum 2 min")
+        XCTAssertEqual(VehicleView.updatedText(age: .infinity), "actualizat acum 0 s")
+        XCTAssertEqual(VehicleView.updatedText(age: .nan), "actualizat acum 0 s")
+        XCTAssertEqual(VehicleView.updatedText(age: -3), "actualizat acum 0 s")
     }
 
     /// 13 dec: vechimea poziției se spune doar când e veche (≥ 30 s); proaspătă sau necunoscută → nimic.
     func testStaleTextOnlyForOldPositions() {
-        XCTAssertNil(VehiclePanelContent.staleText(age: 8))
-        XCTAssertNil(VehiclePanelContent.staleText(age: 29.9))
-        XCTAssertEqual(VehiclePanelContent.staleText(age: 30), "actualizat acum 30 s")
-        XCTAssertEqual(VehiclePanelContent.staleText(age: 125), "actualizat acum 2 min")
-        XCTAssertNil(VehiclePanelContent.staleText(age: .infinity))
-        XCTAssertNil(VehiclePanelContent.staleText(age: .nan))
+        XCTAssertNil(VehicleView.staleText(age: 8))
+        XCTAssertNil(VehicleView.staleText(age: 29.9))
+        XCTAssertEqual(VehicleView.staleText(age: 30), "actualizat acum 30 s")
+        XCTAssertEqual(VehicleView.staleText(age: 125), "actualizat acum 2 min")
+        XCTAssertNil(VehicleView.staleText(age: .infinity))
+        XCTAssertNil(VehicleView.staleText(age: .nan))
     }
 }
 
@@ -345,55 +345,35 @@ final class DeclutterTests: XCTestCase {
     }
 }
 
-// MARK: - Harta: apăsarea, camera, bugetul de imagini
+// MARK: - Harta: camera, ocolirea, pastila de stare
 final class MapLogicTests: XCTestCase {
-    func testTapRule() {
-        XCTAssertNil(MapTap.choose(stop: nil, bus: nil))
-        XCTAssertEqual(MapTap.choose(stop: 20, bus: nil), .stop)
-        XCTAssertEqual(MapTap.choose(stop: nil, bus: 30), .bus)
-        XCTAssertEqual(MapTap.choose(stop: 25, bus: 15), .stop)    // stație aproape, autobuzul nu chiar sub deget
-        XCTAssertEqual(MapTap.choose(stop: 25, bus: 8), .bus)      // ai apăsat chiar pe autobuz
-        XCTAssertEqual(MapTap.choose(stop: 9, bus: 8), .stop)      // autobuz oprit în stație: pinul e deasupra → stația
-        XCTAssertEqual(MapTap.choose(stop: 32, bus: 11), .stop)    // limitele regulii
-        XCTAssertEqual(MapTap.choose(stop: 40, bus: 25), .stop)    // 40 − 20 = 20 < 25
-        XCTAssertEqual(MapTap.choose(stop: 50, bus: 25), .bus)     // 50 − 20 = 30 > 25
-        XCTAssertEqual(MapTap.choose(stop: 45, bus: 25), .stop)    // la egalitate câștigă stația (e fixă)
-    }
-
     func testRefitRule() {
         let safe = CGRect(x: 0, y: 0, width: 300, height: 500)
         let inside = [CGPoint(x: 100, y: 100), CGPoint(x: 200, y: 400)]
-        XCTAssertEqual(CameraController.refit(screen: inside, safe: safe, zoom: 15, sinceLast: nil), .urgent)  // prima dată
-        XCTAssertEqual(CameraController.refit(screen: inside, safe: safe, zoom: 15, sinceLast: 10), .none)     // stă pe loc
-        XCTAssertEqual(CameraController.refit(screen: [CGPoint(x: 310, y: 10)] + inside, safe: safe, zoom: 15, sinceLast: 1), .urgent)
+        XCTAssertEqual(CameraDirector.refit(screen: inside, safe: safe, zoom: 15, sinceLast: nil), .urgent)  // prima dată
+        XCTAssertEqual(CameraDirector.refit(screen: inside, safe: safe, zoom: 15, sinceLast: 10), .none)     // stă pe loc
+        XCTAssertEqual(CameraDirector.refit(screen: [CGPoint(x: 310, y: 10)] + inside, safe: safe, zoom: 15, sinceLast: 1), .urgent)
         let small = [CGPoint(x: 140, y: 240), CGPoint(x: 160, y: 260)]
-        XCTAssertEqual(CameraController.refit(screen: small, safe: safe, zoom: 15, sinceLast: 5), .calm)       // apropiere lină
-        XCTAssertEqual(CameraController.refit(screen: small, safe: safe, zoom: 15, sinceLast: 2), .none)       // nu prea des
-        XCTAssertEqual(CameraController.refit(screen: small, safe: safe, zoom: 17, sinceLast: 5), .none)       // deja aproape
+        XCTAssertEqual(CameraDirector.refit(screen: small, safe: safe, zoom: 15, sinceLast: 5), .calm)       // apropiere lină
+        XCTAssertEqual(CameraDirector.refit(screen: small, safe: safe, zoom: 15, sinceLast: 2), .none)       // nu prea des
+        XCTAssertEqual(CameraDirector.refit(screen: small, safe: safe, zoom: 17, sinceLast: 5), .none)       // deja aproape
     }
 
     func testLazyFollowRecenterRule() {
         let area = CGRect(x: 0, y: 110, width: 400, height: 500)
-        XCTAssertFalse(CameraController.needsRecenter(CGPoint(x: 200, y: 360), visible: area))   // în mijloc: camera stă
-        XCTAssertFalse(CameraController.needsRecenter(CGPoint(x: 290, y: 480), visible: area))
-        XCTAssertTrue(CameraController.needsRecenter(CGPoint(x: 310, y: 360), visible: area))    // a ieșit din mijloc
-        XCTAssertTrue(CameraController.needsRecenter(CGPoint(x: 200, y: 600), visible: area))
-    }
-
-    func testBusScaleMatchesStyleStops() {
-        XCTAssertEqual(BusLayer.scale(atZoom: 10), 0.5, accuracy: 1e-9)
-        XCTAssertEqual(BusLayer.scale(atZoom: 14), 0.75, accuracy: 1e-9)
-        XCTAssertEqual(BusLayer.scale(atZoom: 15), 0.875, accuracy: 1e-9)
-        XCTAssertEqual(BusLayer.scale(atZoom: 20), 1.35, accuracy: 1e-9)
+        XCTAssertFalse(CameraDirector.needsRecenter(CGPoint(x: 200, y: 360), visible: area))   // în mijloc: camera stă
+        XCTAssertFalse(CameraDirector.needsRecenter(CGPoint(x: 290, y: 480), visible: area))
+        XCTAssertTrue(CameraDirector.needsRecenter(CGPoint(x: 310, y: 360), visible: area))    // a ieșit din mijloc
+        XCTAssertTrue(CameraDirector.needsRecenter(CGPoint(x: 200, y: 600), visible: area))
     }
 
     /// De departe autobuzele stau exact unde sunt (David: „la distanță se clusterizează foarte tare”).
     func testDeclutterOnlyCloseUp() {
-        XCTAssertEqual(BusLayer.declutterStrength(atZoom: 12), 0)
-        XCTAssertEqual(BusLayer.declutterStrength(atZoom: 14.5), 0)
-        XCTAssertEqual(BusLayer.declutterStrength(atZoom: 15), 0.5, accuracy: 1e-9)
-        XCTAssertEqual(BusLayer.declutterStrength(atZoom: 15.5), 1)
-        XCTAssertEqual(BusLayer.declutterStrength(atZoom: 18), 1)
+        XCTAssertEqual(BusController.declutterStrength(atZoom: 12), 0)
+        XCTAssertEqual(BusController.declutterStrength(atZoom: 14.5), 0)
+        XCTAssertEqual(BusController.declutterStrength(atZoom: 15), 0.5, accuracy: 1e-9)
+        XCTAssertEqual(BusController.declutterStrength(atZoom: 15.5), 1)
+        XCTAssertEqual(BusController.declutterStrength(atZoom: 18), 1)
     }
 
     func testStaleFeedText() {
@@ -414,39 +394,10 @@ final class MapLogicTests: XCTestCase {
         XCTAssertEqual(StatusPill.message(error: nil, stale: nil, inService: 0, loaded: true, lineFiltered: true)?.text,
                        "Niciun autobuz live pe acest sens acum")
     }
-
-    func testBadgeScaleAndTiltedSetChoice() {
-        XCTAssertEqual(BusLayer.badgeScale(atZoom: 12), 0.75, accuracy: 1e-9)
-        XCTAssertEqual(BusLayer.badgeScale(atZoom: 16), 0.9, accuracy: 1e-9)
-        XCTAssertEqual(BusLayer.badgeScale(atZoom: 19), 1.05, accuracy: 1e-9)
-        XCTAssertFalse(BusLayer.wantsTilted(pitch: 55, threeD: false, shown: false))   // harta plată: mereu setul plat
-        XCTAssertTrue(BusLayer.wantsTilted(pitch: 55, threeD: true, shown: false))
-        XCTAssertFalse(BusLayer.wantsTilted(pitch: 45, threeD: true, shown: false))    // histerezis: intră de la 48°…
-        XCTAssertTrue(BusLayer.wantsTilted(pitch: 45, threeD: true, shown: true))      // …iese sub 42°
-        XCTAssertFalse(BusLayer.wantsTilted(pitch: 40, threeD: true, shown: true))
-    }
-
-    /// Conturul pentru ocolire: rotit în sensul acelor de ceasornic (ca pe hartă), mărit, cu insigna de pe acoperiș.
-    func testBusHullRotatesScalesAndAddsBadge() {
-        let up = [(0.0, -10.0), (2, 0), (0, 10), (-2, 0)]
-        let r = BusLayer.hull(up, residual: 90, scale: 2, badge: nil, badgeScale: 1)
-        XCTAssertEqual(r[0].0, 20, accuracy: 1e-9); XCTAssertEqual(r[0].1, 0, accuracy: 1e-9)   // botul (sus) → dreapta
-        let b = BusLayer.hull(up, residual: 0, scale: 1, badge: CGSize(width: 30, height: 10), badgeScale: 1)
-        XCTAssertEqual(b.map { $0.0 }.max() ?? 0, 15, accuracy: 1e-9)                // insigna e mai lată decât autobuzul
-        XCTAssertEqual(b.map { $0.1 }.max() ?? 0, 10, accuracy: 1e-9)
-    }
-
-    func testPOIFilterKeepsRiverNames() {
-        XCTAssertTrue(TransitMapView.Coordinator.isPOI("poi_r1"))
-        XCTAssertTrue(TransitMapView.Coordinator.isPOI("poi-level-2"))
-        XCTAssertTrue(TransitMapView.Coordinator.isPOI("label_poi"))
-        XCTAssertFalse(TransitMapView.Coordinator.isPOI("water_name_point_label"))   // numele Mureșului rămâne
-        XCTAssertFalse(TransitMapView.Coordinator.isPOI("place_point"))
-    }
 }
 
-// MARK: - Cardul stației (design 9 dec seara)
-final class StopCardTests: XCTestCase {
+// MARK: - Stația (foaia)
+final class StopViewTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
     private func arrival(_ source: String, vehicle: String? = "MS101") -> StopArrival {
         StopArrival(route_id: "32", route_short_name: "32", route_color: "#65A30D", route_text_color: "#FFFFFF",
@@ -462,13 +413,13 @@ final class StopCardTests: XCTestCase {
     /// A doua linie a sosirii: sursa (mereu vizibilă) și, la live, vechimea poziției doar când e veche (≥ 30 s).
     /// Întârzierea față de orar a ieșit (13 dec): minutele o conțin deja.
     func testArrivalDetail() {
-        XCTAssertEqual(StopCard.detail(arrival("gps"), vehicle: vehicle(delay: 540), lastGPS: now.addingTimeInterval(-6), now: now), "live")
-        XCTAssertEqual(StopCard.detail(arrival("gps"), vehicle: vehicle(delay: 20), lastGPS: nil, now: now),
+        XCTAssertEqual(StopView.detail(arrival("gps"), vehicle: vehicle(delay: 540), lastGPS: now.addingTimeInterval(-6), now: now), "live")
+        XCTAssertEqual(StopView.detail(arrival("gps"), vehicle: vehicle(delay: 20), lastGPS: nil, now: now),
                        "live · actualizat acum 40 s")                     // gps_ts de acum 40 s
-        XCTAssertEqual(StopCard.detail(arrival("gps"), vehicle: vehicle(delay: -130), lastGPS: now.addingTimeInterval(-15), now: now), "live")
-        XCTAssertEqual(StopCard.detail(arrival("gps"), vehicle: nil, lastGPS: nil, now: now), "live")
-        XCTAssertEqual(StopCard.detail(arrival("orar", vehicle: nil), vehicle: nil, lastGPS: nil, now: now), "după orar")
-        XCTAssertEqual(StopCard.detail(arrival("estimat"), vehicle: nil, lastGPS: nil, now: now), "estimat · autobuzul e pe sensul opus")
+        XCTAssertEqual(StopView.detail(arrival("gps"), vehicle: vehicle(delay: -130), lastGPS: now.addingTimeInterval(-15), now: now), "live")
+        XCTAssertEqual(StopView.detail(arrival("gps"), vehicle: nil, lastGPS: nil, now: now), "live")
+        XCTAssertEqual(StopView.detail(arrival("orar", vehicle: nil), vehicle: nil, lastGPS: nil, now: now), "după orar")
+        XCTAssertEqual(StopView.detail(arrival("estimat"), vehicle: nil, lastGPS: nil, now: now), "estimat · autobuzul e pe sensul opus")
     }
 }
 
@@ -520,94 +471,5 @@ final class BusHeadingTests: XCTestCase {
             cur = f
         }
         XCTAssertLessThanOrEqual(changes, 1)
-    }
-}
-
-// MARK: - Macheta 3D (stilul Uber, 36 de direcții) + rezerva văzută de sus
-final class BusModelTests: XCTestCase {
-    func testHeadingIndex() {
-        func idx(_ b: Double) -> (Int, Double) { let r = BusSprite.bus3DIndex(b); return (r.index, r.residual) }
-        XCTAssertEqual(BusSprite.headings, 36)
-        XCTAssertEqual(idx(0).0, 0)
-        XCTAssertEqual(idx(4.9).0, 0); XCTAssertEqual(idx(4.9).1, 4.9, accuracy: 1e-9)
-        XCTAssertEqual(idx(5.1).0, 1); XCTAssertEqual(idx(5.1).1, -4.9, accuracy: 1e-9)
-        XCTAssertEqual(idx(359).0, 0); XCTAssertEqual(idx(359).1, -1, accuracy: 1e-9)
-        XCTAssertEqual(idx(-10).0, 35)
-        XCTAssertEqual(idx(720 + 90).0, 9)
-        for b in stride(from: -360.0, through: 720.0, by: 0.7) {
-            let (i, r) = idx(b)
-            XCTAssertTrue((0..<BusSprite.headings).contains(i))
-            XCTAssertLessThanOrEqual(abs(r), 5 + 1e-9, "rotirea rămasă prea mare la \(b)")
-        }
-    }
-
-    /// Toate cele 36 de direcții (bază + mască), în ambele seturi (harta plată și cea înclinată), sunt în aplicație;
-    /// masca e „template” (o colorează harta).
-    func testRendered3DModelInBundle() throws {
-        XCTAssertTrue(BusSprite.has3DModel)
-        XCTAssertTrue(BusSprite.hasTiltedModel)
-        for tilted in [false, true] {
-            for i in 0..<BusSprite.headings {
-                let b = try XCTUnwrap(BusSprite.bus3DBase(i, tilted: tilted), "lipsește cadrul \(i) (înclinat: \(tilted))")
-                let m = try XCTUnwrap(BusSprite.bus3DMask(i, tilted: tilted), "lipsește masca \(i) (înclinat: \(tilted))")
-                XCTAssertEqual(m.renderingMode, .alwaysTemplate)
-                XCTAssertEqual(b.size, m.size, "baza și masca au aceeași mărime (același centru de rotire)")
-                XCTAssertLessThanOrEqual(max(b.size.width, b.size.height), 60)
-            }
-        }
-        XCTAssertEqual(BusSprite.bus3DBaseName(7), "b3b-07")
-        XCTAssertEqual(BusSprite.bus3DMaskName(35), "b3m-35")
-        XCTAssertEqual(BusSprite.bus3DBaseName(7, tilted: true), "b3tb-07")
-        XCTAssertEqual(BusSprite.bus3DMaskName(35, tilted: true), "b3tm-35")
-    }
-
-    /// Conturul fiecărui cadru (generat odată cu imaginile): 36 + 36, convex, în interiorul imaginii, simetric la nord.
-    func testBusShapesMatchFrames() throws {
-        for (set, tilted) in [(BusShapes.flat, false), (BusShapes.tilted, true)] {
-            XCTAssertEqual(set.count, BusSprite.headings)
-            for (i, h) in set.enumerated() {
-                let img = try XCTUnwrap(BusSprite.bus3DBase(i, tilted: tilted))   // fiecare cadru are mărimea lui
-                XCTAssertGreaterThanOrEqual(h.count, 3)
-                for p in h {
-                    XCTAssertLessThanOrEqual(abs(p.0), Double(img.size.width) / 2 + 1, "cadrul \(i)")
-                    XCTAssertLessThanOrEqual(abs(p.1), Double(img.size.height) / 2 + 1, "cadrul \(i)")
-                }
-                var sign = 0.0                                                    // convex: toate cotiturile în același sens
-                for k in 0..<h.count {
-                    let a = h[k], b = h[(k + 1) % h.count], c = h[(k + 2) % h.count]
-                    let cr = (b.0 - a.0) * (c.1 - b.1) - (b.1 - a.1) * (c.0 - b.0)
-                    if abs(cr) > 1e-6 { if sign == 0 { sign = cr > 0 ? 1 : -1 } else { XCTAssertEqual(cr > 0 ? 1 : -1, sign, "cadrul \(i)") } }
-                }
-            }
-            let xs = set[0].map { $0.0 }
-            XCTAssertEqual(xs.max() ?? 0, -(xs.min() ?? 0), accuracy: 0.6)          // spre nord: simetric stânga-dreapta
-        }
-    }
-
-    func testSingleModelInBundle() throws {
-        XCTAssertTrue(BusSprite.hasModel)
-        XCTAssertNotNil(UIImage(named: "bus-top-base"))
-        XCTAssertNotNil(UIImage(named: "bus-top-mask"))
-        let img = try XCTUnwrap(BusSprite.model(color: .systemBlue))
-        XCTAssertEqual(img.size.width, BusSprite.modelSize.width, accuracy: 0.5)
-        XCTAssertEqual(img.size.height, BusSprite.modelSize.height, accuracy: 0.5)
-        XCTAssertEqual(BusSprite.modelName("#0057b8"), "bm-0057B8")    // o imagine pe culoare de linie
-    }
-}
-
-// MARK: - Stilurile hărții din aplicație
-final class MapStyleTests: XCTestCase {
-    func testBundledStylesAreValid() throws {
-        for name in ["tgm-light", "tgm-dark"] {
-            let url = try XCTUnwrap(Bundle.main.url(forResource: name, withExtension: "json"), "lipsește \(name).json")
-            let json = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
-            XCTAssertEqual(json["version"] as? Int, 8)
-            XCTAssertNil(json["sprite"], "fără sprite (pictogramele POI sunt scoase)")
-            let layers = try XCTUnwrap(json["layers"] as? [[String: Any]])
-            XCTAssertGreaterThan(layers.count, 20)
-            XCTAssertEqual(Set(layers.compactMap { $0["id"] as? String }).count, layers.count, "id-uri de straturi duplicate")
-            let sources = try XCTUnwrap(json["sources"] as? [String: Any])
-            XCTAssertNotNil(sources["openmaptiles"], "clădirile 3D au nevoie de sursa openmaptiles")
-        }
     }
 }

@@ -51,6 +51,7 @@ jobs:
           cd ios && xcodegen
 
       - name: Build
+        id: build
         run: |
           cd ios
           set -o pipefail
@@ -58,6 +59,17 @@ jobs:
             -destination "id=${{ steps.env.outputs.udid }}" -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO 2>&1 | tee build.log | grep -E "error:|warning:|BUILD" || true
           grep -q "TEST BUILD SUCCEEDED\|BUILD SUCCEEDED" build.log
+
+      - name: Pachetul aplicației (widget + Live Activity incluse)
+        run: |
+          cd ios
+          APP=build/Build/Products/Debug-iphonesimulator/TransitTGM.app
+          ls "$APP/PlugIns"
+          test -d "$APP/PlugIns/TransitTGMWidgets.appex"
+          /usr/libexec/PlistBuddy -c "Print :NSSupportsLiveActivities" "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :NSExtension:NSExtensionPointIdentifier" "$APP/PlugIns/TransitTGMWidgets.appex/Info.plist"
+          ls "$APP" | grep -E "Assets.car|Metadata.appintents" || true
+          du -sh "$APP"
 
       - name: Erori (rezumat)
         if: failure()
@@ -80,6 +92,43 @@ jobs:
         run: |
           cd ios
           { echo "## Teste picate"; echo '```'; grep -E "error:|failed" test.log | sed "s#$PWD/##" | head -60; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Capturi și video (Simulator, la cerere)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && github.event_name == 'workflow_dispatch' && inputs.screenshots }}
+        run: |
+          cd ios
+          UDID="${{ steps.env.outputs.udid }}"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" build/Build/Products/Debug-iphonesimulator/TransitTGM.app
+          xcrun simctl location "$UDID" set 46.5446,24.5578          # Piața Trandafirilor
+          xcrun simctl privacy "$UDID" grant location ro.transittgm.app || true
+          xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 \
+            --cellularMode active --cellularBars 4 --wifiBars 3 || true
+          xcrun simctl io "$UDID" recordVideo --codec h264 --force build/tur.mp4 &
+          REC=$!
+          sleep 2
+          set -o pipefail
+          xcodebuild test-without-building -project TransitTGM.xcodeproj -scheme TransitTGM \
+            -destination "id=$UDID" -derivedDataPath build -only-testing:TransitTGMUITests \
+            -resultBundlePath build/ui.xcresult CODE_SIGNING_ALLOWED=NO 2>&1 | tee ui.log | grep -E "Test Case|error:|TEST" || true
+          kill -INT $REC || true
+          wait $REC || true
+          mkdir -p build/shots
+          xcrun xcresulttool export attachments --path build/ui.xcresult --output-path build/shots || true
+          ls -la build/shots
+
+      - name: Capturi (artefact)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && github.event_name == 'workflow_dispatch' && inputs.screenshots }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: capturi
+          path: |
+            ios/build/shots
+            ios/build/tur.mp4
+            ios/ui.log
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Jurnale
         if: always()
