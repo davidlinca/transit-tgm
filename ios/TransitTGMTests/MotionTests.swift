@@ -89,7 +89,8 @@ final class MotionTests: XCTestCase {
         let a100 = try XCTUnwrap(e.along("B1", now: now + 100.5)).along
         let a120 = try XCTUnwrap(e.along("B1", now: now + 120.5)).along
         XCTAssertEqual(a100, a120, accuracy: 0.5)
-        XCTAssertLessThanOrEqual(a120, 300 + 15 + 0.9 * 5 * 30 + 1)   // port Python: 436,1 m
+        let limit: Double = 300 + 15 + 0.9 * 5 * 30 + 1                // port Python: 436,1 m
+        XCTAssertLessThanOrEqual(a120, limit)
     }
 
     func testBrakeIntoStopIsExactAndMonotone() {

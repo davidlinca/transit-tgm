@@ -26,7 +26,7 @@ final class TripActivities {
                                       lineText: v.route_text_color ?? "#FFFFFF", headsign: v.headsign ?? "",
                                       stopName: stop.name, platformID: stop.platform_id, startedAt: Date())
         let state = BusTripAttributes.ContentState(arrival: arrival, source: source, remaining: remaining,
-                                                   phase: .phase(arrival: arrival, source: source, remaining: remaining),
+                                                   phase: BusTripAttributes.ContentState.phase(arrival: arrival, source: source, remaining: remaining),
                                                    updatedAt: Date())
         current = try? Activity.request(attributes: attrs, content: .init(state: state, staleDate: arrival.addingTimeInterval(120)), pushType: nil)
     }

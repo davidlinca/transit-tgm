@@ -57,7 +57,9 @@ jobs:
           set -o pipefail
           xcodebuild build-for-testing -project TransitTGM.xcodeproj -scheme TransitTGM \
             -destination "id=${{ steps.env.outputs.udid }}" -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO 2>&1 | tee build.log | grep -E "error:|warning:|BUILD" || true
+            CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO \
+            OTHER_SWIFT_FLAGS='$(inherited) -continue-building-after-errors' \
+            2>&1 | tee build.log | grep -E "error:|warning:|BUILD" || true
           grep -q "TEST BUILD SUCCEEDED\|BUILD SUCCEEDED" build.log
 
       - name: Pachetul aplicației (widget + Live Activity incluse)
