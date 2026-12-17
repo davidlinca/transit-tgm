@@ -72,7 +72,8 @@ jobs:
           test -d "$APP/PlugIns/TransitTGMWidgets.appex"
           /usr/libexec/PlistBuddy -c "Print :NSSupportsLiveActivities" "$APP/Info.plist"
           /usr/libexec/PlistBuddy -c "Print :NSExtension:NSExtensionPointIdentifier" "$APP/PlugIns/TransitTGMWidgets.appex/Info.plist"
-          ls "$APP" | grep -E "Assets.car|Metadata.appintents" || true
+          ls "$APP" | grep -E "Assets.car|Metadata.appintents|PrivacyInfo" || true
+          ls "$APP/PlugIns/TransitTGMWidgets.appex" | grep -E "PrivacyInfo|Onest" || true
           du -sh "$APP"
 
       - name: Erori (rezumat)
@@ -121,6 +122,16 @@ jobs:
           mkdir -p build/shots
           xcrun xcresulttool export attachments --path build/ui.xcresult --output-path build/shots || true
           ls -la build/shots
+          # consumul de procesor cu harta pe ecran (Simulator ≠ telefon, dar arată ordinul de mărime și regresiile):
+          # 60 s după pornire, eșantion la 1 s timp de 60 s
+          xcrun simctl terminate "$UDID" ro.transittgm.app || true
+          xcrun simctl launch "$UDID" ro.transittgm.app
+          sleep 60
+          PID=$(pgrep -f "TransitTGM.app/TransitTGM" | head -1)
+          : > build/cpu.txt
+          for i in $(seq 1 60); do ps -o %cpu= -p "$PID" >> build/cpu.txt 2>/dev/null || true; sleep 1; done
+          python3 -c "import statistics as s; v=[float(x) for x in open('build/cpu.txt') if x.strip()]; print(f'CPU harta (Simulator): medie {s.mean(v):.1f}% · mediana {s.median(v):.1f}% · max {max(v):.1f}% ({len(v)} eșantioane)') if v else print('CPU: fără eșantioane')" | tee build/cpu-summary.txt
+          xcrun simctl io "$UDID" screenshot build/shots/10-dupa-60s.png || true
           # capturile (cu numele din test) + video-ul pe branch-ul „capturi”, suprascris la fiecare rulare
           OUT=$(mktemp -d)
           python3 - build/shots "$OUT" <<'PY'
@@ -141,7 +152,8 @@ jobs:
           print("capturi:", n)
           PY
           cp build/tur.mp4 "$OUT/" 2>/dev/null || true
-          cp ui.log "$OUT/" 2>/dev/null || true
+          cp ui.log build/cpu.txt build/cpu-summary.txt "$OUT/" 2>/dev/null || true
+          cp build/shots/10-dupa-60s.png "$OUT/" 2>/dev/null || true
           cd "$OUT"
           git init -q -b capturi
           git -c user.name="iOS CI" -c user.email="ci@users.noreply.github.com" add -A
