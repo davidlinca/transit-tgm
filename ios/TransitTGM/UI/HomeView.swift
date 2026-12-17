@@ -47,10 +47,6 @@ struct HomeView: View {
         let groups = phase == .ready ? NearbyGroup.make(store.lines, saved: favs.stops) : []
         let savedRest = favs.stops.filter { s in !groups.contains { $0.matches(s) } }
         return List {
-            Section { SearchField { app.searching = true } }
-                .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
-                .listRowBackground(Color.clear)
-
             if !savedRest.isEmpty {
                 Section {
                     ForEach(savedRest) { s in
@@ -92,9 +88,17 @@ struct HomeView: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .contentMargins(.top, 6, for: .scrollContent)
+        .contentMargins(.top, 4, for: .scrollContent)
         .refreshable { if let l = location.location { await store.refresh(at: l, force: true) } }
         .animation(.smooth, value: groups.map(\.id))
+        // căutarea stă mereu sus în foaie (ca în Apple Maps): lista trece pe sub ea, cu estomparea sistemului;
+        // trasă de aici, foaia urcă / coboară
+        .safeAreaBar(edge: .top) {
+            SearchField { app.searching = true }
+                .padding(.horizontal, 16)
+                .padding(.top, 14)
+                .padding(.bottom, 6)
+        }
     }
 
     /// Antetul stației: steaua (salvează / scoate), numele, mersul pe jos.

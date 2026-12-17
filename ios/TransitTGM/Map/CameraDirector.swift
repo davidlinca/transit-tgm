@@ -30,11 +30,13 @@ final class CameraDirector {
     /// Reduce Motion: camera sare direct, fără animații.
     private var animate: Bool { !UIAccessibility.isReduceMotionEnabled }
 
-    /// Zona liberă (puncte): sub bara de stare + pastilă, deasupra foii.
+    /// Zona liberă (puncte): sub bara de stare + pastilă, deasupra foii. Cu foaia sus (harta acoperită) socotim foaia
+    /// la cel mult 60% din ecran – camera rămâne liniștită în spatele ei, gata pentru când cobori foaia.
     var insets: UIEdgeInsets {
         guard let map else { return .zero }
+        let sheet = min(app.sheetHeight, map.bounds.height * 0.6)
         return UIEdgeInsets(top: map.safeAreaInsets.top + 56, left: 20,
-                            bottom: max(app.sheetHeight, map.safeAreaInsets.bottom) + 20, right: 20)
+                            bottom: max(sheet, map.safeAreaInsets.bottom) + 20, right: 20)
     }
 
     /// Utilizatorul a mișcat harta cu degetul.
@@ -59,27 +61,47 @@ final class CameraDirector {
         let mppNow = MapMath.metersPerPoint(map)
         var mpp = mppNow
         if let z { mpp = min(mppNow, MapMath.metersPerPoint(zoom: z, latitude: c.latitude)) }
-        let k = mpp / MKMetersPerMapPointAtLatitude(c.latitude)
         let ins = insets
-        let target = CGPoint(x: (ins.left + map.bounds.width - ins.right) / 2, y: (ins.top + map.bounds.height - ins.bottom) / 2)
-        let off = CGVector(dx: target.x - map.bounds.midX, dy: target.y - map.bounds.midY)
+        place(c, at: CGPoint(x: (ins.left + map.bounds.width - ins.right) / 2, y: (ins.top + map.bounds.height - ins.bottom) / 2),
+              metersPerPoint: mpp, animated: animated)
+    }
+
+    /// Camera astfel încât `c` să ajungă în punctul `p` de pe ecran, la `mpp` metri pe punct.
+    /// MapKit așază centrul camerei în mijlocul zonei fără marginile lui (safe area + layoutMargins), nu în mijlocul
+    /// ecranului (măsurat 17 dec în Simulator) – deci măsurăm unde e acum, ca să nu-l socotim de două ori.
+    private func place(_ c: CLLocationCoordinate2D, at p: CGPoint, metersPerPoint mpp: Double, animated: Bool) {
+        guard let map else { return }
+        let mppNow = MapMath.metersPerPoint(map)
+        let anchor = map.convert(map.centerCoordinate, toPointTo: map)
+        guard anchor.x.isFinite, anchor.y.isFinite else { return }
+        let k = mpp / MKMetersPerMapPointAtLatitude(c.latitude)
         let cam = map.camera.copy() as! MKMapCamera
-        cam.centerCoordinate = MapMath.center(for: c, screenOffset: off, mapPointsPerPoint: k, heading: map.camera.heading)
+        cam.centerCoordinate = MapMath.center(for: c, screenOffset: CGVector(dx: p.x - anchor.x, dy: p.y - anchor.y),
+                                              mapPointsPerPoint: k, heading: map.camera.heading)
         if mppNow > 0 { cam.centerCoordinateDistance = map.camera.centerCoordinateDistance * mpp / mppNow }
         map.setCamera(cam, animated: animated && animate)
     }
 
-    /// Încadrează punctele în zona liberă.
+    /// Încadrează dreptunghiul în zona liberă (calculat de noi: marginile MapKit nu se mai adună peste ale noastre).
     func fit(_ rect: MKMapRect, extra: UIEdgeInsets = .zero, animated: Bool = true) {
-        guard let map, !rect.isNull else { return }
+        guard let map, !rect.isNull, map.bounds.width > 0 else { return }
         var ins = insets
         ins.top += extra.top; ins.left += extra.left; ins.bottom += extra.bottom; ins.right += extra.right
+        let area = map.bounds.inset(by: ins)
+        guard area.width > 40, area.height > 40 else { return }
         // cel puțin ~250 m în cadru (nu intrăm prea aproape)
         var r = rect
         let minSide = 250 * MKMapPointsPerMeterAtLatitude(rect.origin.coordinate.latitude)
         if r.width < minSide { r = r.insetBy(dx: -(minSide - r.width) / 2, dy: 0) }
         if r.height < minSide { r = r.insetBy(dx: 0, dy: -(minSide - r.height) / 2) }
-        map.setVisibleMapRect(r, edgePadding: ins, animated: animated && animate)
+        // cu harta rotită, dreptunghiul ocupă pe ecran cutia lui rotită
+        let h = map.camera.heading * .pi / 180
+        let w = r.width * abs(cos(h)) + r.height * abs(sin(h))
+        let hh = r.width * abs(sin(h)) + r.height * abs(cos(h))
+        let k = max(w / Double(area.width), hh / Double(area.height))          // puncte de hartă pe punct de ecran
+        let mid = MKMapPoint(x: r.midX, y: r.midY).coordinate
+        place(mid, at: CGPoint(x: area.midX, y: area.midY), metersPerPoint: k * MKMetersPerMapPointAtLatitude(mid.latitude),
+              animated: animated)
     }
 
     // MARK: Urmărire

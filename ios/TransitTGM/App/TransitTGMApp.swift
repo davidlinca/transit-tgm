@@ -51,10 +51,10 @@ struct RootView: View {
         ZStack {
             TransitMap()
                 .ignoresSafeArea()
-                // înălțimea întregii ferestre (cu zona barei de jos): foaia se măsoară față de ea
-                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { app.windowHeight = $0 }
             MapChrome()
         }
+        // înălțimea întregii ferestre (cu zona barei de jos), în care se măsoară foaia
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY + $0.safeAreaInsets.bottom } action: { app.windowHeight = $0 }
         .sheet(isPresented: .constant(true)) {
             SheetRoot()
                 .presentationDetents(AppState.detents, selection: $app.detent)

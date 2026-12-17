@@ -141,14 +141,14 @@ final class MapCoordinator: NSObject, MKMapViewDelegate {
     // MARK: Sincronizarea cu foaia (rulează la fiecare schimbare observată de SwiftUI – doar ce s-a schimbat)
     func sync(catalog: CatalogStore) {
         guard let map else { return }
-        // foaia: zona liberă a hărții (logo-ul și „Legal” ale Apple rămân deasupra foii)
-        let sheet = app.sheetHeight
-        if abs(sheet - lastSheet) > 0.5 {
-            lastSheet = sheet
-            let bottom = max(8, sheet - map.safeAreaInsets.bottom + 6)
-            map.layoutMargins = UIEdgeInsets(top: 8, left: 10, bottom: bottom, right: 10)
-        }
         let isCovered = app.detent == .large || app.searching
+        // foaia: logo-ul și „Mențiuni legale” ale Apple (și busola) rămân deasupra ei; cu foaia sus nu le mutăm
+        let sheet = app.sheetHeight
+        if !isCovered, sheet > 0, abs(sheet - lastSheet) > 0.5 {
+            lastSheet = sheet
+            let bottom = max(8, min(sheet, map.bounds.height * 0.7) - map.safeAreaInsets.bottom + 6)
+            setMargins(UIEdgeInsets(top: 8, left: 10, bottom: bottom, right: 10))
+        }
         if isCovered != covered { covered = isCovered; updatePulse(); updateFrameRate(); coveredChanged() }
 
         // stațiile orașului (ascunse cât e aleasă o linie) și linia aleasă
@@ -190,6 +190,24 @@ final class MapCoordinator: NSObject, MKMapViewDelegate {
         // (foaia trasă cu degetul schimbă doar înălțimea – atunci nu recalculăm nimic)
         let sig = "\(app.selectedVehicleID ?? "")|\(app.followStop?.platform.platform_id ?? "")|\(app.followStop?.arrival?.timeIntervalSince1970 ?? 0)|\(line?.route_id ?? "")|\(app.lineDirection)|\(live.shapesVersion)"
         if sig != lastSig { lastSig = sig; tick() }
+    }
+
+    /// MapKit își mută centrul camerei odată cu marginile: punem harta înapoi exact unde era (fără animație), ca foaia
+    /// trasă cu degetul să nu tragă harta după ea.
+    private func setMargins(_ m: UIEdgeInsets) {
+        guard let map, map.layoutMargins != m else { return }
+        let mid = CGPoint(x: map.bounds.midX, y: map.bounds.midY)
+        let keep = map.convert(mid, toCoordinateFrom: map)
+        map.layoutMargins = m
+        map.layoutIfNeeded()
+        guard map.bounds.width > 0, CLLocationCoordinate2DIsValid(keep) else { return }
+        let now = map.convert(keep, toPointTo: map)
+        let dx = now.x - mid.x, dy = now.y - mid.y
+        guard dx.isFinite, dy.isFinite, hypot(dx, dy) > 0.5 else { return }
+        let anchor = map.convert(map.centerCoordinate, toPointTo: map)
+        let c = map.convert(CGPoint(x: anchor.x + dx, y: anchor.y + dy), toCoordinateFrom: map)
+        guard CLLocationCoordinate2DIsValid(c) else { return }
+        map.setCenter(c, animated: false)
     }
 
     /// Stațiile liniei, în ordine: peronul (partea corectă a străzii); altfel punctul de pe traseu.

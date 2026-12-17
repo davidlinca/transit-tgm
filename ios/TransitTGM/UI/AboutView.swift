@@ -22,9 +22,9 @@ struct AboutView: View {
     var body: some View {
         List {
             Section("Minutele până sosește autobuzul") {
-                Label { Text("**live** – după GPS-ul autobuzului (poziție nouă la ~12 s): ora din orar + întârzierea lui de acum, corectată cu cât crește de obicei întârzierea la ora asta.") } icon: { SourceTag(source: "gps") }
-                Label { Text("**estimat** – autobuzul liniei e încă pe sensul opus; plecarea = când ajunge la capăt + 2 min.") } icon: { SourceTag(source: "estimat") }
-                Label { Text("**orar** – nu avem încă un autobuz pe cursa asta; e ora din orarul publicat.") } icon: { SourceTag(source: "orar") }
+                Label { Text("**live** – după GPS-ul autobuzului (poziție nouă la ~12 s): ora din orar + întârzierea lui de acum, corectată cu cât crește de obicei întârzierea la ora asta.") } icon: { SourceTag(source: "gps").fixedSize() }
+                Label { Text("**estimat** – autobuzul liniei e încă pe sensul opus; plecarea = când ajunge la capăt + 2 min.") } icon: { SourceTag(source: "estimat").fixedSize() }
+                Label { Text("**orar** – nu avem încă un autobuz pe cursa asta; e ora din orarul publicat.") } icon: { SourceTag(source: "orar").fixedSize() }
             }
             Section("„acum” și „în stație”") {
                 Text("„în stație” = autobuzul (GPS) e la cel mult 30 m de stație. „acum” = la cel mult 150 m și sosește în cel mult un minut. Altfel arătăm minutele, minim 1.")
@@ -56,6 +56,7 @@ struct AboutView: View {
         .font(.onest(.body))
         .navigationTitle("Despre")
         .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(app.path.count <= 1)
         .toolbar { CloseToolbarItem { app.closeTop() } }
         .sensoryFeedback(.success, trigger: devOptions)
     }

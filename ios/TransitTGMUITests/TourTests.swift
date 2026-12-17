@@ -27,7 +27,9 @@ final class TourTests: XCTestCase {
         shot("03-harta", app)
 
         // 4. un autobuz de pe hartă → pagina lui (foaia mică, harta îl urmărește)
-        let bus = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Linia' AND label CONTAINS 'live'")).firstMatch
+        // autobuzele de pe hartă (adnotările MapKit pot apărea ca butoane sau ca alte elemente)
+        let bus = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH 'Linia' AND label CONTAINS ', live'")).firstMatch
         if bus.waitForExistence(timeout: 5), bus.isHittable {
             bus.tap()
             sleep(4)
