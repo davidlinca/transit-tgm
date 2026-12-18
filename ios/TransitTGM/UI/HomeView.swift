@@ -37,8 +37,15 @@ struct HomeView: View {
                 SearchView()
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
             } else {
-                list
-                    .transition(.opacity)
+                // căutarea stă mereu sus în foaie (ca în Apple Maps); trasă de aici, foaia urcă / coboară
+                VStack(spacing: 0) {
+                    SearchField { app.searching = true }
+                        .padding(.horizontal, 16)
+                        .padding(.top, 14)
+                        .padding(.bottom, 4)
+                    list
+                }
+                .transition(.opacity)
             }
         }
         .animation(.smooth(duration: 0.3), value: app.searching)
@@ -103,14 +110,6 @@ struct HomeView: View {
         .contentMargins(.top, 4, for: .scrollContent)
         .refreshable { if let l = location.location { await store.refresh(at: l, force: true) } }
         .animation(.smooth, value: groups.map(\.id))
-        // căutarea stă mereu sus în foaie (ca în Apple Maps): lista trece pe sub ea, cu estomparea sistemului;
-        // trasă de aici, foaia urcă / coboară
-        .safeAreaBar(edge: .top) {
-            SearchField { app.searching = true }
-                .padding(.horizontal, 16)
-                .padding(.top, 14)
-                .padding(.bottom, 6)
-        }
     }
 
     /// Antetul stației: steaua (salvează / scoate), numele, mersul pe jos.

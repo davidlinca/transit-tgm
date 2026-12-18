@@ -142,12 +142,19 @@ final class MapCoordinator: NSObject, MKMapViewDelegate {
     func sync(catalog: CatalogStore) {
         guard let map else { return }
         let isCovered = app.detent == .large || app.searching
-        // foaia: logo-ul și „Mențiuni legale” ale Apple (și busola) rămân deasupra ei; cu foaia sus nu le mutăm
+        // foaia: logo-ul și „Mențiuni legale” ale Apple (și busola) rămân deasupra ei; cu foaia sus nu le mutăm.
+        // Marginile se schimbă o dată, după ce foaia s-a oprit (nu la fiecare cadru cât e trasă cu degetul).
         let sheet = app.sheetHeight
         if !isCovered, sheet > 0, abs(sheet - lastSheet) > 0.5 {
             lastSheet = sheet
-            let bottom = max(8, min(sheet, map.bounds.height * 0.7) - map.safeAreaInsets.bottom + 6)
-            setMargins(UIEdgeInsets(top: 8, left: 10, bottom: bottom, right: 10))
+            marginWork?.cancel()
+            let w = DispatchWorkItem { [weak self] in
+                guard let self, let map = self.map, !self.covered, abs(self.app.sheetHeight - sheet) < 1 else { return }
+                let bottom = max(8, min(sheet, map.bounds.height * 0.7) - map.safeAreaInsets.bottom + 6)
+                self.setMargins(UIEdgeInsets(top: 8, left: 10, bottom: bottom, right: 10))
+            }
+            marginWork = w
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: w)
         }
         if isCovered != covered { covered = isCovered; updatePulse(); updateFrameRate(); coveredChanged() }
 
@@ -336,6 +343,7 @@ final class MapCoordinator: NSObject, MKMapViewDelegate {
         if map.showsUserLocation != on { map.showsUserLocation = on }
     }
 
+    private var marginWork: DispatchWorkItem?
     private var hiddenLong = false
     private var hideWork: DispatchWorkItem?
     private func coveredChanged() {

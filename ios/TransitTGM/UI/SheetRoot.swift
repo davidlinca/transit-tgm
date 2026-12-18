@@ -20,7 +20,9 @@ struct SheetRoot: View {
                 }
         }
         // unde e marginea de sus a foii (și în timp ce e trasă cu degetul): harta își lasă zona liberă deasupra
-        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { app.sheetTop = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { y in
+            if abs(y - app.sheetTop) > 0.5 { app.sheetTop = y }
+        }
     }
 }
 

@@ -53,8 +53,11 @@ struct RootView: View {
                 .ignoresSafeArea()
             MapChrome()
         }
-        // înălțimea întregii ferestre (cu zona barei de jos), în care se măsoară foaia
-        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY + $0.safeAreaInsets.bottom } action: { app.windowHeight = $0 }
+        // înălțimea întregii ferestre (cu barele de sus și de jos), în care se măsoară foaia: din mărime, nu din poziție,
+        // ca să nu se schimbe când foaia sus împinge ecranul din spate
+        .onGeometryChange(for: CGFloat.self) { $0.size.height + $0.safeAreaInsets.top + $0.safeAreaInsets.bottom } action: { h in
+            if abs(h - app.windowHeight) > 0.5 { app.windowHeight = h }
+        }
         .sheet(isPresented: .constant(true)) {
             SheetRoot()
                 .presentationDetents(AppState.detents, selection: $app.detent)
