@@ -1,0 +1,257 @@
+Command line invocation:
+    /Applications/Xcode_26.6.app/Contents/Developer/usr/bin/xcodebuild test-without-building -project TransitTGM.xcodeproj -scheme TransitTGM -destination id=EDC6EEC2-B004-4673-96EA-C5EA1FF59B25 -derivedDataPath build "-only-testing:TransitTGMUITests" -resultBundlePath build/ui.xcresult CODE_SIGNING_ALLOWED=NO
+
+Build settings from command line:
+    CODE_SIGNING_ALLOWED = NO
+
+Writing result bundle at path:
+	/Users/runner/work/transit-tgm/transit-tgm/ios/build/ui.xcresult
+
+--- xcodebuild: WARNING: Using the first of multiple matching destinations:
+{ platform:iOS Simulator, arch:arm64, id:EDC6EEC2-B004-4673-96EA-C5EA1FF59B25, OS:26.5, name:iPhone 17 Pro }
+{ platform:iOS Simulator, arch:x86_64, id:EDC6EEC2-B004-4673-96EA-C5EA1FF59B25, OS:26.5, name:iPhone 17 Pro }
+2026-12-18 13:27:33.261161+0000 TransitTGMUITests-Runner[8958:34768] [Default] Running tests...
+2026-12-18 13:27:33.353659+0000 TransitTGMUITests-Runner[8958:35063] [General] Failed to send CA Event for app launch measurements for ca_event_type: 0 event_name: com.apple.app_launch_measurement.FirstFramePresentationMetric
+2026-12-18 13:27:33.397015+0000 TransitTGMUITests-Runner[8958:35063] [General] Failed to send CA Event for app launch measurements for ca_event_type: 1 event_name: com.apple.app_launch_measurement.ExtendedLaunchMetrics
+objc[8958]: Class UIAccessibilityLoaderWebShared is implemented in both /Library/Developer/CoreSimulator/Volumes/iOS_23F77/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 26.5.simruntime/Contents/Resources/RuntimeRoot/System/Library/AccessibilityBundles/WebCore.axbundle/WebCore (0x106ec4310) and /Library/Developer/CoreSimulator/Volumes/iOS_23F77/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 26.5.simruntime/Contents/Resources/RuntimeRoot/System/Library/AccessibilityBundles/WebKit.axbundle/WebKit (0x106f6c398). This may cause spurious casting failures and mysterious crashes. One of the duplicates must be removed or renamed.
+    t =      nans Interface orientation changed to Portrait
+Test Suite 'All tests' started at 2026-12-18 13:27:41.358.
+Test Suite 'TransitTGMUITests.xctest' started at 2026-12-18 13:27:41.360.
+Test Suite 'TourTests' started at 2026-12-18 13:27:41.362.
+Test Case '-[TransitTGMUITests.TourTests testTour]' started.
+    t =     0.00s Start Test at 2026-12-18 13:27:41.364
+    t =     0.22s Set Up
+    t =     0.23s Open ro.transittgm.app
+    t =     0.23s     Launch ro.transittgm.app
+2026-12-18 13:27:42.493 xcodebuild[7816:31438] [MT] IDELaunchParametersSnapshot: The operation couldn’t be completed. (DebuggerLLDB.DebuggerVersionStore.StoreError error 0.)
+2026-12-18 13:27:42.494 xcodebuild[7816:31438] [MT] IDELaunchParametersSnapshot: no debugger version
+    t =    27.77s         Setting up automation session
+    t =    31.27s         Wait for ro.transittgm.app to idle
+    t =    47.62s Find the Target Application 'ro.transittgm.app'
+    t =    48.83s Added attachment named '01-aproape'
+    t =    48.83s Waiting 5.0s for "Caută o linie sau o stație" Button to exist
+    t =    49.87s     Checking `Expect predicate `existsNoRetry == 1` for object "Caută o linie sau o stație" Button`
+    t =    49.87s         Checking existence of `"Caută o linie sau o stație" Button`
+    t =    54.10s         Capturing element debug description
+    t =    54.11s     Checking existence of `"Caută o linie sau o stație" Button`
+    t =    55.71s Press "Caută o linie sau o stație" Button[0.50, -0.15] for 0.1 seconds, then drag to Target Application 'ro.transittgm.app'[0.50, 0.08] with velocity of 250.00 pixels per second, and then hold for 0.2 seconds 
+    t =    55.71s     Wait for ro.transittgm.app to idle
+    t =    55.81s     Find the "Caută o linie sau o stație" Button
+    t =    57.49s     Check for interrupting elements affecting "Caută o linie sau o stație" Button
+    t =    57.82s     Synthesize event
+    t =    57.83s         Find the "Caută o linie sau o stație" Button
+    t =    58.71s         Find the "Caută o linie sau o stație" Button
+    t =    60.21s         Find the Target Application 'ro.transittgm.app'
+    t =    60.33s         Find the Target Application 'ro.transittgm.app'
+    t =    60.45s         Find the "Caută o linie sau o stație" Button
+    t =    63.26s     Wait for ro.transittgm.app to idle
+    t =    65.96s Find the Target Application 'ro.transittgm.app'
+    t =    66.33s Added attachment named '02-aproape-sus'
+    t =    66.33s Checking existence of `"Caută o linie sau o stație" Button`
+    t =    67.64s Press "Caută o linie sau o stație" Button[0.50, -0.15] for 0.1 seconds, then drag to Target Application 'ro.transittgm.app'[0.50, 0.97] with velocity of 250.00 pixels per second, and then hold for 0.2 seconds 
+    t =    67.64s     Wait for ro.transittgm.app to idle
+    t =    67.64s     Find the "Caută o linie sau o stație" Button
+    t =    69.17s     Check for interrupting elements affecting "Caută o linie sau o stație" Button
+    t =    69.36s     Synthesize event
+    t =    69.37s         Find the "Caută o linie sau o stație" Button
+    t =    71.69s         Find the "Caută o linie sau o stație" Button
+    t =    73.11s         Find the Target Application 'ro.transittgm.app'
+    t =    73.26s         Find the Target Application 'ro.transittgm.app'
+    t =    73.40s         Find the "Caută o linie sau o stație" Button
+    t =    78.87s     Wait for ro.transittgm.app to idle
+    t =    82.42s Find the Target Application 'ro.transittgm.app'
+    t =    82.89s Added attachment named '03-harta'
+    t =    82.89s Waiting 5.0s for Any (First Match) to exist
+    t =    83.90s     Checking `Expect predicate `existsNoRetry == 1` for object Any (First Match)`
+    t =    83.90s         Checking existence of `Any (First Match)`
+    t =    84.08s Find the Target Application 'ro.transittgm.app'
+    t =    84.25s Get all elements bound by index for: Elements matching predicate 'label BEGINSWITH "Linia" AND label CONTAINS ", live"'
+    t =    84.62s Find the Any (Element at index 0)
+    t =    84.85s Tap "Linia 12, spre Unirii, live" Button[0.50, 0.50]
+    t =    84.85s     Wait for ro.transittgm.app to idle
+    t =    84.86s     Find the "Linia 12, spre Unirii, live" Button
+    t =    85.13s     Check for interrupting elements affecting "Linia 12, spre Unirii, live" Button
+    t =    85.26s     Synthesize event
+    t =    85.32s         Find the "Linia 12, spre Unirii, live" Button
+    t =    85.58s         Find the "Linia 12, spre Unirii, live" Button
+    t =    85.77s         Find the "Linia 12, spre Unirii, live" Button
+    t =    86.26s     Wait for ro.transittgm.app to idle
+    t =    90.28s Find the Target Application 'ro.transittgm.app'
+    t =    90.96s Added attachment named '04-autobuz'
+    t =    90.97s Waiting 3.0s for "Închide" Button to exist
+    t =    92.04s     Checking `Expect predicate `existsNoRetry == 1` for object "Închide" Button`
+    t =    92.04s         Checking existence of `"Închide" Button`
+    t =    93.30s Press "Închide" Button[0.50, 0.50] for 0.1 seconds, then drag to Target Application 'ro.transittgm.app'[0.50, 0.10] with velocity of 250.00 pixels per second, and then hold for 0.2 seconds 
+    t =    93.30s     Wait for ro.transittgm.app to idle
+    t =    93.31s     Find the "Închide" Button
+    t =    94.93s     Check for interrupting elements affecting "xmark" Button
+    t =    95.18s     Synthesize event
+    t =    95.18s         Find the "xmark" Button
+    t =    96.30s         Find the "xmark" Button
+    t =    97.35s         Find the Target Application 'ro.transittgm.app'
+    t =    97.49s         Find the Target Application 'ro.transittgm.app'
+    t =    97.67s         Find the "xmark" Button
+    t =   102.25s     Wait for ro.transittgm.app to idle
+    t =   105.72s Find the Target Application 'ro.transittgm.app'
+    t =   106.02s Added attachment named '05-autobuz-statii'
+    t =   106.02s Checking existence of `"Închide" Button`
+    t =   106.59s Find the "Închide" Button
+    t =   107.17s Tap "xmark" Button
+    t =   107.17s     Wait for ro.transittgm.app to idle
+    t =   107.17s     Find the "xmark" Button
+    t =   107.85s     Check for interrupting elements affecting "xmark" Button
+    t =   108.00s     Synthesize event
+    t =   108.33s     Wait for ro.transittgm.app to idle
+    t =   110.38s Checking existence of `"Închide" Button`
+    t =   111.27s Checking existence of `"Anulează" Button`
+    t =   112.17s Checking existence of `Button (Element at index 0)`
+    t =   112.29s Waiting 5.0s for "Caută o linie sau o stație" Button to exist
+    t =   113.31s     Checking `Expect predicate `existsNoRetry == 1` for object "Caută o linie sau o stație" Button`
+    t =   113.32s         Checking existence of `"Caută o linie sau o stație" Button`
+    t =   114.35s Tap "Caută o linie sau o stație" Button
+    t =   114.35s     Wait for ro.transittgm.app to idle
+    t =   114.36s     Find the "Caută o linie sau o stație" Button
+    t =   116.94s     Check for interrupting elements affecting "Caută o linie sau o stație" Button
+    t =   117.19s     Synthesize event
+    t =   117.61s     Wait for ro.transittgm.app to idle
+    t =   121.39s Checking existence of `"Continue" Button`
+    t =   126.76s Type '20' into Target Application 'ro.transittgm.app'
+    t =   126.76s     Wait for ro.transittgm.app to idle
+    t =   126.77s     Find the Target Application 'ro.transittgm.app'
+    t =   126.96s     Check for interrupting elements affecting "Transit TGM" Application
+    t =   127.15s     Synthesize event
+    t =   127.18s         Get number of matches for: Elements containing elements matching predicate 'hasKeyboardFocus == 1'
+    t =   127.62s     Wait for ro.transittgm.app to idle
+    t =   130.10s Checking existence of `"Continue" Button`
+    t =   135.21s Find the Target Application 'ro.transittgm.app'
+    t =   135.56s Added attachment named '06-cautare'
+    t =   135.56s Waiting 5.0s for Button (First Match) to exist
+    t =   136.60s     Checking `Expect predicate `existsNoRetry == 1` for object Button (First Match)`
+    t =   136.61s         Checking existence of `Button (First Match)`
+    t =   137.16s Tap Button (First Match)
+    t =   137.16s     Wait for ro.transittgm.app to idle
+    t =   137.16s     Find the Button (First Match)
+    t =   137.77s     Check for interrupting elements affecting "Linia 20, Dispecerat Livezeni – Spitalul Județean" Button
+    t =   138.00s     Synthesize event
+    t =   138.33s     Wait for ro.transittgm.app to idle
+    t =   147.80s Find the Target Application 'ro.transittgm.app'
+    t =   148.63s Added attachment named '07-linia'
+    t =   148.64s Checking existence of `Cell (First Match)`
+    t =   149.23s Checking existence of `Cell (First Match)`
+    t =   149.57s Find the Cell (First Match)
+    t =   150.26s Tap Cell at {{23.4, 736.7}, {355.3, 49.9}}
+    t =   150.26s     Wait for ro.transittgm.app to idle
+    t =   150.28s     Find the Cell at {{23.4, 736.7}, {355.3, 49.9}}
+    t =   151.15s     Check for interrupting elements affecting Cell
+    t =   151.65s     Synthesize event
+    t =   152.00s     Wait for ro.transittgm.app to idle
+    t =   157.19s Find the Target Application 'ro.transittgm.app'
+    t =   157.91s Added attachment named '08-statia'
+    t =   157.92s Checking existence of `"Închide" Button`
+    t =   159.00s Checking existence of `"Anulează" Button`
+    t =   160.02s Checking existence of `Button (Element at index 0)`
+    t =   160.45s Find the Button (Element at index 0)
+    t =   161.47s Tap "BackButton" Button
+    t =   161.47s     Wait for ro.transittgm.app to idle
+    t =   161.48s     Find the "BackButton" Button
+    t =   162.63s     Check for interrupting elements affecting "BackButton" Button
+    t =   163.05s     Synthesize event
+    t =   163.39s     Wait for ro.transittgm.app to idle
+    t =   165.34s Checking existence of `"Închide" Button`
+    t =   166.08s Find the "Închide" Button
+    t =   166.60s Tap "Închide" Button
+    t =   166.60s     Wait for ro.transittgm.app to idle
+    t =   166.60s     Find the "Închide" Button
+    t =   166.82s     Check for interrupting elements affecting "Închide" Button
+    t =   166.96s     Synthesize event
+    t =   167.29s     Wait for ro.transittgm.app to idle
+    t =   169.37s Checking existence of `"Închide" Button`
+    t =   170.42s Checking existence of `"Anulează" Button`
+    t =   171.28s Checking existence of `Button (Element at index 0)`
+    t =   171.38s Waiting 5.0s for "Caută o linie sau o stație" Button to exist
+    t =   172.42s     Checking `Expect predicate `existsNoRetry == 1` for object "Caută o linie sau o stație" Button`
+    t =   172.42s         Checking existence of `"Caută o linie sau o stație" Button`
+    t =   172.63s Press "Caută o linie sau o stație" Button[0.50, -0.15] for 0.1 seconds, then drag to Target Application 'ro.transittgm.app'[0.50, 0.08] with velocity of 250.00 pixels per second, and then hold for 0.2 seconds 
+    t =   172.63s     Wait for ro.transittgm.app to idle
+    t =   172.63s     Find the "Caută o linie sau o stație" Button
+    t =   172.79s     Check for interrupting elements affecting "Caută o linie sau o stație" Button
+    t =   172.89s     Synthesize event
+    t =   172.89s         Find the "Caută o linie sau o stație" Button
+    t =   173.06s         Find the "Caută o linie sau o stație" Button
+    t =   173.27s         Find the Target Application 'ro.transittgm.app'
+    t =   173.32s         Find the Target Application 'ro.transittgm.app'
+    t =   173.37s         Find the "Caută o linie sau o stație" Button
+    t =   175.56s     Wait for ro.transittgm.app to idle
+    t =   176.98s Checking existence of `"Cum calculăm timpii · Despre" Button`
+    t =   177.48s Swipe up Target Application 'ro.transittgm.app'
+    t =   177.48s     Wait for ro.transittgm.app to idle
+    t =   177.48s     Find the Target Application 'ro.transittgm.app'
+    t =   177.56s     Check for interrupting elements affecting "Transit TGM" Application
+    t =   177.65s     Synthesize event
+    t =   178.09s     Wait for ro.transittgm.app to idle
+    t =   184.68s Checking existence of `"Cum calculăm timpii · Despre" Button`
+    t =   185.30s Swipe up Target Application 'ro.transittgm.app'
+    t =   185.30s     Wait for ro.transittgm.app to idle
+    t =   185.32s     Find the Target Application 'ro.transittgm.app'
+    t =   185.40s     Check for interrupting elements affecting "Transit TGM" Application
+    t =   185.52s     Synthesize event
+    t =   185.96s     Wait for ro.transittgm.app to idle
+    t =   188.09s Checking existence of `"Cum calculăm timpii · Despre" Button`
+    t =   188.63s Swipe up Target Application 'ro.transittgm.app'
+    t =   188.63s     Wait for ro.transittgm.app to idle
+    t =   188.64s     Find the Target Application 'ro.transittgm.app'
+    t =   188.74s     Check for interrupting elements affecting "Transit TGM" Application
+    t =   188.84s     Synthesize event
+    t =   189.29s     Wait for ro.transittgm.app to idle
+    t =   191.40s Checking existence of `"Cum calculăm timpii · Despre" Button`
+    t =   192.27s Swipe up Target Application 'ro.transittgm.app'
+    t =   192.28s     Wait for ro.transittgm.app to idle
+    t =   192.34s     Find the Target Application 'ro.transittgm.app'
+    t =   192.44s     Check for interrupting elements affecting "Transit TGM" Application
+    t =   192.53s     Synthesize event
+    t =   193.02s     Wait for ro.transittgm.app to idle
+    t =   195.12s Checking existence of `"Cum calculăm timpii · Despre" Button`
+    t =   195.68s Swipe up Target Application 'ro.transittgm.app'
+    t =   195.68s     Wait for ro.transittgm.app to idle
+    t =   195.68s     Find the Target Application 'ro.transittgm.app'
+    t =   195.74s     Check for interrupting elements affecting "Transit TGM" Application
+    t =   195.82s     Synthesize event
+    t =   196.26s     Wait for ro.transittgm.app to idle
+    t =   197.07s Checking existence of `"Cum calculăm timpii · Despre" Button`
+    t =   197.43s Find the "Cum calculăm timpii · Despre" Button
+    t =   197.86s Checking existence of `"Cum calculăm timpii · Despre" Button`
+    t =   198.30s Find the "Cum calculăm timpii · Despre" Button
+    t =   198.75s Checking existence of `"Cum calculăm timpii · Despre" Button`
+    t =   199.12s Find the "Cum calculăm timpii · Despre" Button
+    t =   199.52s Checking existence of `"Cum calculăm timpii · Despre" Button`
+    t =   199.96s Find the "Cum calculăm timpii · Despre" Button
+    t =   200.42s Checking existence of `"Cum calculăm timpii · Despre" Button`
+    t =   200.86s Find the "Cum calculăm timpii · Despre" Button
+    t =   201.26s Checking existence of `"Cum calculăm timpii · Despre" Button`
+    t =   201.62s Find the "Cum calculăm timpii · Despre" Button
+    t =   202.06s Tap "Cum calculăm timpii · Despre" Button
+    t =   202.06s     Wait for ro.transittgm.app to idle
+    t =   202.06s     Find the "Cum calculăm timpii · Despre" Button
+    t =   202.35s     Check for interrupting elements affecting "Cum calculăm timpii · Despre" Button
+    t =   202.44s     Synthesize event
+    t =   202.75s     Wait for ro.transittgm.app to idle
+    t =   204.94s Find the Target Application 'ro.transittgm.app'
+    t =   205.26s Added attachment named '09-despre'
+    t =   205.28s Tear Down
+Test Case '-[TransitTGMUITests.TourTests testTour]' passed (206.516 seconds).
+Test Suite 'TourTests' passed at 2026-12-18 13:31:07.880.
+	 Executed 1 test, with 0 failures (0 unexpected) in 206.516 (206.519) seconds
+Test Suite 'TransitTGMUITests.xctest' passed at 2026-12-18 13:31:07.881.
+	 Executed 1 test, with 0 failures (0 unexpected) in 206.516 (206.520) seconds
+Test Suite 'All tests' passed at 2026-12-18 13:31:07.881.
+	 Executed 1 test, with 0 failures (0 unexpected) in 206.516 (206.523) seconds
+2026-12-18 13:31:09.737 xcodebuild[7816:31438] [MT] IDETestOperationsObserverDebug: 225.026 elapsed -- Testing started completed.
+2026-12-18 13:31:09.738 xcodebuild[7816:31438] [MT] IDETestOperationsObserverDebug: 0.000 sec, +0.000 sec -- start
+2026-12-18 13:31:09.738 xcodebuild[7816:31438] [MT] IDETestOperationsObserverDebug: 225.026 sec, +225.026 sec -- end
+
+Test session results, code coverage, and logs:
+	/Users/runner/work/transit-tgm/transit-tgm/ios/build/ui.xcresult
+
+** TEST EXECUTE SUCCEEDED **
+
+Testing started

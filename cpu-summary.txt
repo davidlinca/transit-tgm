@@ -1,0 +1,1 @@
+CPU harta (Simulator): medie 6.6% · mediana 5.5% · max 22.1% (60 eșantioane)
