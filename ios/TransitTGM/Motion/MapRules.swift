@@ -331,13 +331,17 @@ final class Declutter {
 /// Toate autobuzele din ecran oprite → 1/s. Când harta e acoperită (panou mare, foi) → cel mult 2/s.
 /// Modul 3D desenează aceleași imagini ca harta plată (fără machete ridicate) → aceleași limite.
 enum FrameRate {
+    /// 18 dec (David: „super super smooth”): pașii erau de 1 pt (3 pixeli pe un iPhone) – la zoom 14–15 un autobuz
+    /// sărea vizibil de 3–4 ori pe secundă. Acum pasul e de un pixel (Normal) / o jumătate de pixel (Fluid), cu limite
+    /// de 30 / 60 de cadre pe secundă; Economie rămâne la pași de 2 pt, cel mult 4/s.
     static func buses(maxSpeed: Double, metersPerPoint mpp: Double, mode: EnergyMode,
-                      animating: Bool, cameraMoving: Bool, covered: Bool) -> Float {
+                      animating: Bool, cameraMoving: Bool, covered: Bool, scale: Double = 3) -> Float {
         let step: Double, cap: Double, smooth: Double
+        let px = 1 / max(1, scale)                                    // un pixel, în puncte
         switch mode {
         case .economy: step = 2; cap = 4; smooth = 4
-        case .normal: step = 1; cap = 20; smooth = 10
-        case .fluid: step = 0.5; cap = 60; smooth = 30
+        case .normal: step = px; cap = 30; smooth = 20
+        case .fluid: step = px / 2; cap = 60; smooth = 30
         }
         var fps = mpp > 0 && maxSpeed.isFinite ? (maxSpeed / mpp / step).rounded(.up) : 1
         if animating || cameraMoving { fps = max(fps, smooth) }      // rotiri, ocoliri, autobuze care intră în ecran

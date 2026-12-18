@@ -53,6 +53,7 @@ final class LiveStore {
     }
 
     @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private var shapesTask: Task<Void, Never>?
     /// Economie: fără push (websocket deschis = radio activ), doar lista la 20 s.
     @ObservationIgnored var economy = false {
         didSet {
@@ -70,11 +71,15 @@ final class LiveStore {
         guard task == nil else { return }
         motion.resync()   // după o pauză: autobuzele apar direct la locul lor, fără să „recupereze” pe hartă
         if !economy { realtime.start() }
-        task = Task { [weak self] in
-            if self?.shapes.shapes.isEmpty == true {                       // traseele: o dată, apoi din cache
+        // traseele (o dată, apoi din cache) în PARALEL cu prima listă de autobuze: până pe 18 dec lista aștepta după
+        // trasee (la pornire sau cu cache-ul expirat: 1–3 cereri în plus până apăreau autobuzele)
+        if shapes.shapes.isEmpty, shapesTask == nil {
+            shapesTask = Task { [weak self] in
                 await self?.shapes.load()
-                await MainActor.run { self?.shapesVersion += 1 }
+                await MainActor.run { self?.shapesVersion += 1; self?.shapesTask = nil }
             }
+        }
+        task = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.refresh()
                 let wait: Double = (self?.economy ?? false) ? 20 : (self?.isPushLive ?? false) ? 30 : 10

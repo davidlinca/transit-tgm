@@ -1,10 +1,10 @@
 # Build + teste pentru aplicația iOS (ios/), pe un Mac din GitHub Actions.
-# Rulează la fiecare push pe un branch claude/** care atinge ios/ (main nu e atins de aici) sau la cerere.
+# Rulează la fiecare push care atinge ios/ (pe orice branch, și pe main) sau la cerere.
 name: iOS
 
 on:
   push:
-    branches: ['claude/**']
+    branches: ['**', '!capturi**']          # orice branch de lucru (și main); nu cele cu capturi
     paths: ['ios/**', '.github/workflows/ios.yml']
   workflow_dispatch:
     inputs:

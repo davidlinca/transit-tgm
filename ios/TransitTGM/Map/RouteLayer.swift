@@ -19,7 +19,15 @@ final class RoutePolyline: MKPolyline {
 
     /// Desenul (grosimi în puncte de ecran, ca în design: linia 5–6 pt pe un contur de 9–11 pt).
     func renderer(dark: Bool) -> MKPolylineRenderer {
-        let r = MKPolylineRenderer(polyline: self)
+        // linia plină poartă unda pe rută (gradient de-a lungul ei); restul: linii simple
+        let r: MKPolylineRenderer
+        if role == .line || role == .ahead {
+            let g = MKGradientPolylineRenderer(polyline: self)
+            g.setColors([color, color], locations: [0, 1])
+            r = g
+        } else {
+            r = MKPolylineRenderer(polyline: self)
+        }
         r.lineCap = .round
         r.lineJoin = .round
         let casing = dark ? UIColor(white: 0.08, alpha: 1) : .white
@@ -59,6 +67,8 @@ final class RouteController {
     private var drawStart: CFTimeInterval?
     var reduceMotion = false
     var drawing: Bool { drawStart != nil }
+    /// Linia pe care trece unda: bucata rămasă până la stația ta (când urmărim), altfel linia aleasă.
+    var pulseCarrier: RoutePolyline? { pulseRange != nil ? aheadOverlays.last : lineOverlays.last }
 
     init(live: LiveStore, app: AppState) { self.live = live; self.app = app }
 
@@ -325,76 +335,36 @@ final class EtaBubbleView: MKAnnotationView {
 /// - unda: ~18% din drum (80–600 m), 1,6–3,2 s de la un capăt la altul, apoi 1,4 s pauză;
 /// - desenată ca 5 bucăți tot mai luminoase spre capul undei (strălucire + miez), sub autobuze și stații;
 /// - oprită cu Reduce Motion, în Economie și cât e harta acoperită de foaie; în pauză nu se desenează nimic.
-final class PulseAnnotation: NSObject, MKAnnotation {
-    @objc dynamic var coordinate = CLLocationCoordinate2D(latitude: 0, longitude: 0)
-}
-
-final class PulseView: MKAnnotationView {
-    static let reuseID = "pulse"
-    static let parts = 5
-    private var glow: [CAShapeLayer] = []
-    private var core: [CAShapeLayer] = []
-
-    override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
-        super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
-        frame = CGRect(x: 0, y: 0, width: 2, height: 2)
-        isEnabled = false
-        canShowCallout = false
-        displayPriority = .required
-        collisionMode = .none                 // unda nu ascunde stațiile pe lângă care trece
-        zPriority = .min
-        isAccessibilityElement = false
-        for i in 0..<Self.parts {
-            let a = Float(0.15 + 0.85 * Double(i + 1) / Double(Self.parts))
-            let g = CAShapeLayer(); g.strokeColor = UIColor.white.cgColor; g.fillColor = nil; g.lineWidth = 11
-            g.lineCap = .butt; g.lineJoin = .round; g.opacity = a * 0.35
-            let c = CAShapeLayer(); c.strokeColor = UIColor.white.cgColor; c.fillColor = nil; c.lineWidth = 3.5
-            c.lineCap = .butt; c.lineJoin = .round; c.opacity = a * 0.9
-            layer.addSublayer(g); layer.addSublayer(c)
-            glow.append(g); core.append(c)
-        }
-    }
-
-    required init?(coder: NSCoder) { fatalError() }
-
-    /// Bucățile undei, în puncte față de capul ei (centrul view-ului); goale = nimic de desenat.
-    func set(parts: [CGPath?]) {
-        CATransaction.begin(); CATransaction.setDisableActions(true)
-        for i in 0..<Self.parts {
-            let p = i < parts.count ? parts[i] : nil
-            glow[i].path = p; core[i].path = p
-        }
-        CATransaction.commit()
-    }
-}
-
+/// Unda pe rută (ca la Uber când vine mașina): o lumină care trece pe linia plină de la un capăt la altul, cu coadă
+/// moale și cap luminos, apoi o pauză. Desenată de MapKit în chiar linia traseului – `MKGradientPolylineRenderer`, culorile
+/// de-a lungul liniei – deci lipită de hartă la pan / zoom / rotire, sub autobuze și stații; noi doar mutăm gradientul la
+/// fiecare cadru cât trece (≤ 60/s; în pauză nimic). Înainte (12–18 dec): 5 bucăți albe desenate de noi peste hartă,
+/// recalculate pe cadru din coordonate – în trepte, sacadat la mișcarea hărții (David, 18 dec: „chiar nu arată bine”).
 final class PulseController {
-    weak var map: MKMapView?
     /// False: Reduce Motion, Economie sau hartă acoperită.
-    var enabled = true { didSet { if enabled != oldValue, !enabled { hide() } } }
-    private var path: RouteShape?
-    private var range: (from: Double, to: Double) = (0, 0)
-    private var pathKey: String?
+    var enabled = true { didSet { if enabled != oldValue, !enabled { rest() } } }
+    /// Linia care pulsează acum (bucata rămasă până la stația ta sau linia aleasă).
+    var carrier: () -> RoutePolyline? = { nil }
+    private var key: String?
+    private var length: Double = 0            // m, lungimea liniei care pulsează
     private var started: CFTimeInterval = 0
     private var wave = 2.0
-    private let annotation = PulseAnnotation()
-    private var onMap = false
-    private var shown = false
+    private weak var litRenderer: MKGradientPolylineRenderer?
+    private var litColor: UIColor = .clear
     static let pause = 1.4
 
-    func set(path shape: RouteShape?, key: String?, from: Double = 0, to: Double? = nil) {
-        if key != pathKey {
-            pathKey = key
-            path = shape
+    func set(key: String?, length: Double) {
+        if key != self.key {
+            self.key = key
             started = CACurrentMediaTime()
-            if shape == nil { hide() }
+            if key == nil { rest() }
         }
-        range = (from, to ?? shape?.length ?? 0)
-        wave = min(3.2, max(1.6, (range.to - range.from) / 3_000))
+        self.length = max(0, length)
+        wave = min(3.2, max(1.6, self.length / 3_000))
     }
 
     /// Cere cadre doar în timpul undei (în pauză harta stă).
-    var wantsFrames: Bool { enabled && path != nil && phase(CACurrentMediaTime()) != nil }
+    var wantsFrames: Bool { enabled && key != nil && length > 30 && phase(CACurrentMediaTime()) != nil }
 
     /// Faza undei: 0…1 în timpul undei, nil în pauză.
     func phase(_ t: CFTimeInterval) -> Double? {
@@ -412,44 +382,54 @@ final class PulseController {
         return (max(0, head - band), min(length, head))
     }
 
-    /// Un cadru: true dacă a desenat ceva.
+    /// Gradientul liniei la faza `u`: culoarea liniei peste tot, iar pe fereastra undei o lumină care crește spre cap
+    /// (coada moale) și se oprește scurt în față. Pozițiile: fracțiuni din lungime, crescătoare, în 0…1.
+    static func gradient(base: UIColor, phase u: Double, length: Double) -> (colors: [UIColor], locations: [CGFloat])? {
+        guard length > 30 else { return nil }
+        let band = min(600, max(80, length * 0.18))
+        let x = min(1, max(0, u)), e = x * x * (3 - 2 * x)
+        let head = -band * 0.2 + e * (length + band * 1.2)          // m pe linie (poate fi înainte de 0 / după capăt)
+        let front = min(12, band * 0.08)                             // cât de scurt se stinge în față
+        guard head > 0, head - band < length else { return nil }
+        func f(_ m: Double) -> CGFloat { CGFloat(min(1, max(0, m / length))) }
+        let stops: [(Double, CGFloat)] = [(head - band, 0), (head - band * 0.45, 0.28), (head, 0.75), (head + front, 0)]
+        var colors: [UIColor] = [base], locations: [CGFloat] = [0]
+        for (m, light) in stops {
+            let l = max(locations.last ?? 0, f(m))
+            colors.append(Self.mix(base, light)); locations.append(l)
+        }
+        colors.append(base); locations.append(1)
+        return (colors, locations)
+    }
+
+    /// Culoarea liniei amestecată cu alb (`light` 0…1).
+    static func mix(_ c: UIColor, _ light: CGFloat) -> UIColor {
+        guard light > 0 else { return c }
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        guard c.getRed(&r, green: &g, blue: &b, alpha: &a) else { return c }
+        return UIColor(red: r + (1 - r) * light, green: g + (1 - g) * light, blue: b + (1 - b) * light, alpha: a)
+    }
+
+    /// Un cadru: true dacă a schimbat ceva.
     @discardableResult
     func render(_ t: CFTimeInterval) -> Bool {
-        guard let map else { return false }
-        guard enabled, let path, range.to - range.from > 30, let u = phase(t) else { return hide() }
-        let w = Self.window(phase: u, length: range.to - range.from)
-        guard w.to - w.from > 1 else { return hide() }
-        let head = path.point(at: range.from + w.to).0
-        if !onMap { annotation.coordinate = head; map.addAnnotation(annotation); onMap = true }
-        annotation.coordinate = head
-        guard let view = map.view(for: annotation) as? PulseView else { return true }
-        let hp = map.convert(head, toPointTo: map)
-        let origin = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
-        var parts: [CGPath?] = []
-        let n = PulseView.parts
-        for i in 0..<n {
-            let a = range.from + w.from + (w.to - w.from) * Double(i) / Double(n)
-            let b = range.from + w.from + (w.to - w.from) * Double(i + 1) / Double(n)
-            let c = path.slice(from: a, to: b)
-            guard c.count > 1 else { parts.append(nil); continue }
-            let p = CGMutablePath()
-            for (k, coord) in c.enumerated() {
-                let s = map.convert(coord, toPointTo: map)
-                let q = CGPoint(x: s.x - hp.x + origin.x, y: s.y - hp.y + origin.y)
-                if k == 0 { p.move(to: q) } else { p.addLine(to: q) }
-            }
-            parts.append(p)
-        }
-        view.set(parts: parts)
-        shown = true
+        guard enabled, key != nil, let u = phase(t), let line = carrier(),
+              let r = line.renderer as? MKGradientPolylineRenderer,
+              let g = Self.gradient(base: line.color, phase: u, length: length) else { return rest() }
+        if r !== litRenderer { rest() }
+        r.setColors(g.colors, locations: g.locations)
+        r.setNeedsDisplay()
+        litRenderer = r; litColor = line.color
         return true
     }
 
+    /// Linia înapoi la culoarea plină (în pauză, la oprire sau când alta preia unda).
     @discardableResult
-    private func hide() -> Bool {
-        guard shown else { return false }
-        shown = false
-        (map?.view(for: annotation) as? PulseView)?.set(parts: [])
+    private func rest() -> Bool {
+        guard let r = litRenderer else { return false }
+        r.setColors([litColor, litColor], locations: [0, 1])
+        r.setNeedsDisplay()
+        litRenderer = nil
         return true
     }
 }

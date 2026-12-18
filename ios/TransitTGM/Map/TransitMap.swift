@@ -96,12 +96,12 @@ final class MapCoordinator: NSObject, MKMapViewDelegate {
 
     func attach(_ map: MKMapView) {
         self.map = map
-        buses.map = map; stops.map = map; routes.map = map; pulse.map = map; camera.map = map
+        buses.map = map; stops.map = map; routes.map = map; camera.map = map
+        pulse.carrier = { [weak routes] in routes?.pulseCarrier }
         map.delegate = self
         map.register(BusAnnotationView.self, forAnnotationViewWithReuseIdentifier: BusAnnotationView.reuseID)
         map.register(StopAnnotationView.self, forAnnotationViewWithReuseIdentifier: StopAnnotationView.reuseID)
         map.register(EtaBubbleView.self, forAnnotationViewWithReuseIdentifier: EtaBubbleView.reuseID)
-        map.register(PulseView.self, forAnnotationViewWithReuseIdentifier: PulseView.reuseID)
 
         // harta standard, estompată, fără puncte de interes și fără trafic: liniile și autobuzele ies în față
         let cfg = MKStandardMapConfiguration(elevationStyle: .flat, emphasisStyle: .muted)
@@ -305,8 +305,9 @@ final class MapCoordinator: NSObject, MKMapViewDelegate {
         guard let link, let map else { return }
         let mpp = MapMath.metersPerPoint(map)
         var fps = FrameRate.buses(maxSpeed: buses.maxVisibleSpeed, metersPerPoint: mpp, mode: energy,
-                                  animating: buses.animating, cameraMoving: cameraMoving, covered: covered)
-        if pulse.wantsFrames { fps = max(fps, energy == .fluid ? 60 : 30) }
+                                  animating: buses.animating, cameraMoving: cameraMoving, covered: covered,
+                                  scale: Double(map.traitCollection.displayScale))
+        if pulse.wantsFrames { fps = max(fps, 60) }                    // unda: lină (MapKit o desenează în linie)
         if routes.drawing { fps = max(fps, 60) }                     // traseul nou se desenează (0,7 s)
         MapDiagnostics.shared.target(fps: fps, speed: buses.maxVisibleSpeed, dodging: buses.dodging,
                                      zoom: MapMath.zoom(metersPerPoint: mpp, latitude: map.centerCoordinate.latitude))
@@ -319,12 +320,12 @@ final class MapCoordinator: NSObject, MKMapViewDelegate {
     private func updatePulse() {
         pulse.enabled = !reduceMotion && !UIAccessibility.isReduceMotionEnabled && energy != .economy && !covered
         let shapes = live.shapes
-        if let fr = routes.pulseRange, let shape = shapes.shapes[fr.shapeID] {
-            pulse.set(path: shape, key: "f|" + fr.key, from: fr.from, to: fr.to)
+        if let fr = routes.pulseRange {
+            pulse.set(key: "f|" + fr.key, length: fr.to - fr.from)
         } else if let r = app.lineFilter, let p = app.currentPattern, let shape = shapes.shapes[p.shape_id] {
-            pulse.set(path: shape, key: "l|" + r.route_id + "|" + p.shape_id)
+            pulse.set(key: "l|" + r.route_id + "|" + p.shape_id, length: shape.length)
         } else {
-            pulse.set(path: nil, key: nil)
+            pulse.set(key: nil, length: 0)
         }
     }
 
@@ -394,8 +395,6 @@ final class MapCoordinator: NSObject, MKMapViewDelegate {
             return v
         case let f as FollowStopAnnotation:
             return mapView.dequeueReusableAnnotationView(withIdentifier: EtaBubbleView.reuseID, for: f)
-        case let p as PulseAnnotation:
-            return mapView.dequeueReusableAnnotationView(withIdentifier: PulseView.reuseID, for: p)
         default:
             return nil                                    // punctul albastru: cel nativ
         }

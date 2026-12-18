@@ -149,17 +149,17 @@ final class FrameRateTests: XCTestCase {
     }
 
     func testFollowsOnScreenSpeed() {
-        XCTAssertEqual(fps(12, 13.2), 1)            // zoom ~12: tot orașul, pași sub 1 pt la 1/s
-        XCTAssertEqual(fps(12, 3.29), 4)            // zoom ~14
-        XCTAssertEqual(fps(12, 0.82), 15)           // zoom ~16
-        XCTAssertEqual(fps(12, 0.41), 20)           // zoom ~17: limita Normal
+        XCTAssertEqual(fps(12, 13.2), 3)            // zoom ~12: tot orașul, pași de un pixel (ecran @3x)
+        XCTAssertEqual(fps(12, 3.29), 11)           // zoom ~14
+        XCTAssertEqual(fps(12, 0.82), 30)           // zoom ~16: limita Normal
+        XCTAssertEqual(fps(12, 0.41), 30)           // zoom ~17
         XCTAssertEqual(fps(0, 0.41), 1)             // toate autobuzele din ecran stau
     }
 
     func testModes() {
         XCTAssertEqual(fps(12, 0.41, .economy), 4)
         XCTAssertEqual(fps(12, 3.29, .economy), 2)  // pași de 2 pt
-        XCTAssertEqual(fps(12, 0.41, .fluid), 59)   // pași de 0,5 pt
+        XCTAssertEqual(fps(12, 3.29, .fluid), 22)   // pași de o jumătate de pixel
         XCTAssertEqual(fps(30, 0.41, .fluid), 60)
         for m in EnergyMode.allCases {               // ordinea: Economie ≤ Normal ≤ Fluid, mereu ≥ 1
             for mpp in [13.2, 3.29, 0.82, 0.41] {
@@ -171,10 +171,10 @@ final class FrameRateTests: XCTestCase {
     }
 
     func testSmoothingCameraAndCovered() {
-        XCTAssertEqual(fps(0, 13.2, anim: true), 10)                 // rotire / ocolire în curs
-        XCTAssertEqual(fps(0, 13.2, cam: true), 10)                  // harta se mișcă: autobuzele noi intră în ecran
+        XCTAssertEqual(fps(0, 13.2, anim: true), 20)                 // rotire / ocolire în curs
+        XCTAssertEqual(fps(0, 13.2, cam: true), 20)                  // harta se mișcă: autobuzele noi intră în ecran
         XCTAssertEqual(fps(12, 0.41, covered: true), 2)              // panou mare / foi peste hartă
-        XCTAssertEqual(fps(12, 0.41), 20)                            // modul 3D: aceleași imagini, aceleași limite
+        XCTAssertEqual(fps(12, 0.41), 30)                            // modul 3D: aceleași imagini, aceleași limite
         XCTAssertEqual(fps(.infinity, 0.41), 1)                      // date stricate → minimul, nu un crash
     }
 }

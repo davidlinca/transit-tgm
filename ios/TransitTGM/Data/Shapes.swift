@@ -150,10 +150,14 @@ final class ShapeStore {
     private struct StopsCache: Codable { let stops: [StopRow]; let platforms: [PlatformRow] }
     private var stopsCache: StopsCache?
 
+    /// Citirea și decodarea – în fundal; publicarea (`apply…`) – pe firul principal, unde harta le citește la fiecare
+    /// cadru (din 18 dec traseele se încarcă în paralel cu primele autobuze, nu înaintea lor).
     func load() async {
-        if let data = try? Data(contentsOf: file), let rows = try? JSONDecoder().decode([Row].self, from: data) { apply(rows) }
+        if let data = try? Data(contentsOf: file), let rows = try? JSONDecoder().decode([Row].self, from: data) {
+            await MainActor.run { self.apply(rows) }
+        }
         if let data = try? Data(contentsOf: stopsFile), let c = try? JSONDecoder().decode(StopsCache.self, from: data) {
-            stopsCache = c; applyStops()
+            await MainActor.run { self.stopsCache = c; self.applyStops() }
         }
         let fresh = (try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
             .map { Date().timeIntervalSince($0) < 86_400 } ?? false
@@ -161,7 +165,7 @@ final class ShapeStore {
             if let data = await Self.get("gtfs_shapes", select: "shape_id,route_id,coords,display_coords"),
                let rows = try? JSONDecoder().decode([Row].self, from: data) {
                 if Self.cacheable(rows) { try? data.write(to: file) }
-                apply(rows)
+                await MainActor.run { self.apply(rows) }
             }
         }
         let stopsFresh = (try? stopsFile.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
@@ -173,10 +177,10 @@ final class ShapeStore {
                let plats = try? JSONDecoder().decode([PlatformRow].self, from: p), !stops.isEmpty {
                 let c = StopsCache(stops: stops, platforms: plats)
                 try? JSONEncoder().encode(c).write(to: stopsFile)
-                stopsCache = c
+                await MainActor.run { self.stopsCache = c }
             }
         }
-        applyStops()
+        await MainActor.run { self.applyStops() }
     }
 
     private static func get(_ table: String, select: String) async -> Data? {
