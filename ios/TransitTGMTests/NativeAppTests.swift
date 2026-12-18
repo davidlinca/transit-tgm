@@ -316,3 +316,34 @@ final class AutomaticStopTests: XCTestCase {
         XCTAssertFalse(LocationService.usableAtStart(vague, now: now))
     }
 }
+
+// MARK: - Unda pe rută: gradientul din linie (18 dec)
+final class PulseGradientTests: XCTestCase {
+    func testGradientStaysOnTheLineAndMovesForward() {
+        let base = UIColor(red: 0.06, green: 0.46, blue: 0.43, alpha: 1)
+        XCTAssertNil(PulseController.gradient(base: base, phase: 0.5, length: 20))          // drum prea scurt
+        XCTAssertNil(PulseController.gradient(base: base, phase: 0, length: 2_000))         // încă n-a intrat
+        var lastHead: CGFloat = -1
+        for k in 1..<20 {
+            guard let g = PulseController.gradient(base: base, phase: Double(k) / 20, length: 2_000) else { continue }
+            XCTAssertEqual(g.colors.count, g.locations.count)
+            XCTAssertEqual(g.locations.first, 0); XCTAssertEqual(g.locations.last, 1)
+            XCTAssertEqual(g.locations, g.locations.sorted())                              // crescătoare, în 0…1
+            XCTAssertTrue(g.locations.allSatisfy { $0 >= 0 && $0 <= 1 })
+            let head = g.locations[g.locations.count - 3]                                  // capul luminos
+            XCTAssertGreaterThanOrEqual(head, lastHead)                                    // merge doar înainte
+            lastHead = head
+        }
+        XCTAssertGreaterThan(lastHead, 0.9)                                                // ajunge la capăt
+    }
+
+    func testHeadIsTheBrightestAndEndsAreTheLineColor() {
+        let base = UIColor(red: 0.06, green: 0.46, blue: 0.43, alpha: 1)
+        let g = PulseController.gradient(base: base, phase: 0.5, length: 2_000)!
+        func white(_ c: UIColor) -> CGFloat { var r: CGFloat = 0, gg: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0; c.getRed(&r, green: &gg, blue: &b, alpha: &a); return r + gg + b }
+        XCTAssertEqual(white(g.colors.first!), white(base), accuracy: 1e-6)
+        XCTAssertEqual(white(g.colors.last!), white(base), accuracy: 1e-6)
+        let brightest = g.colors.indices.max { white(g.colors[$0]) < white(g.colors[$1]) }!
+        XCTAssertEqual(brightest, g.colors.count - 3)                                      // capul, nu coada
+    }
+}
