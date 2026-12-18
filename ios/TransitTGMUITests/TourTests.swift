@@ -28,11 +28,16 @@ final class TourTests: XCTestCase {
 
         // 4. un autobuz de pe hartă → pagina lui (foaia mică, harta îl urmărește)
         // autobuzele de pe hartă (adnotările MapKit pot apărea ca butoane sau ca alte elemente)
-        // MapKit nu le raportează „hittable” → apăsăm pe coordonată, dacă autobuzul e deasupra foii (foaia e mică acum)
-        let bus = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label BEGINSWITH 'Linia' AND label CONTAINS ', live'")).firstMatch
-        if bus.waitForExistence(timeout: 5), !bus.frame.isEmpty,
-           bus.frame.midY > 120, bus.frame.midY < app.frame.height * 0.7 {
+        // MapKit nu le raportează „hittable” → primul autobuz vizibil deasupra foii (foaia e mică acum), apăsat pe coordonată
+        let buses = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH 'Linia' AND label CONTAINS ', live'"))
+        _ = buses.firstMatch.waitForExistence(timeout: 5)
+        let size = app.frame.size
+        let bus = buses.allElementsBoundByIndex.prefix(30).first { e in
+            let f = e.frame
+            return !f.isEmpty && f.midY > 120 && f.midY < size.height * 0.7 && f.midX > 24 && f.midX < size.width - 24
+        }
+        if let bus {
             bus.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             sleep(4)
             shot("04-autobuz", app)
@@ -48,10 +53,14 @@ final class TourTests: XCTestCase {
         if search.waitForExistence(timeout: 5) {
             search.tap()
             sleep(1)
+            dismissKeyboardTip(app)
             app.typeText("20")
             sleep(2)
+            dismissKeyboardTip(app)
             shot("06-cautare", app)
-            let line = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Linia 20'")).firstMatch
+            // rândul din rezultate, nu autobuzul liniei 20 de pe hartă (acela e „Linia 20, spre …, live”)
+            let line = app.buttons.matching(NSPredicate(format:
+                "label BEGINSWITH 'Linia 20,' AND NOT (label CONTAINS 'live') AND NOT (label CONTAINS 'poziție veche')")).firstMatch
             if line.waitForExistence(timeout: 5) {
                 line.tap()
                 sleep(6)
@@ -65,7 +74,7 @@ final class TourTests: XCTestCase {
         // 6. „Despre”
         if search.waitForExistence(timeout: 5) { search.swipeUp(); sleep(1) }
         let about = app.buttons["Cum calculăm timpii · Despre"].firstMatch
-        for _ in 0..<4 where !(about.exists && about.isHittable) { app.swipeUp() }
+        for _ in 0..<10 where !(about.exists && about.isHittable) { app.swipeUp() }
         if about.exists, about.isHittable { about.tap(); sleep(2); shot("09-despre", app) }
     }
 
@@ -75,6 +84,13 @@ final class TourTests: XCTestCase {
         let start = e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y))
         start.press(forDuration: 0.15, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+    }
+
+    /// Sfatul tastaturii din Simulator („Speed up your typing…”) acoperă capturile – îl închidem, dacă apare.
+    @MainActor
+    private func dismissKeyboardTip(_ app: XCUIApplication) {
+        let tip = app.buttons["Continue"].firstMatch
+        if tip.exists, tip.isHittable { tip.tap(); sleep(1) }
     }
 
     /// Înapoi la „Aproape”: „Înapoi” din bara foii sau „Închide”, de câte ori e nevoie.

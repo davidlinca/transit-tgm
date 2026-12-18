@@ -98,6 +98,9 @@ struct SearchView: View {
             Spacer(minLength: 0)
         }
         .contentShape(Rectangle())
+        // VoiceOver: „Linia 20, Dispecerat Livezeni – Spitalul Județean” (nu doar „20”)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([String(localized: "Linia \(r.short_name)"), r.terminals].compactMap { $0 }.joined(separator: ", "))
     }
 
     private func stopRow(_ p: Platform) -> some View {
@@ -113,5 +116,9 @@ struct SearchView: View {
             Spacer(minLength: 0)
         }
         .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([String(localized: "Stația \(p.name)"),
+                             p.routes.flatMap { $0.isEmpty ? nil : String(localized: "linii: ") + $0.joined(separator: ", ") }]
+                                .compactMap { $0 }.joined(separator: ", "))
     }
 }

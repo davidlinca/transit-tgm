@@ -108,6 +108,8 @@ jobs:
           xcrun simctl install "$UDID" build/Build/Products/Debug-iphonesimulator/TransitTGM.app
           xcrun simctl location "$UDID" set 46.5446,24.5578          # Piața Trandafirilor
           xcrun simctl privacy "$UDID" grant location ro.transittgm.app || true
+          # fără sfatul „slide to type” al tastaturii peste capturi
+          xcrun simctl spawn "$UDID" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true || true
           xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 \
             --cellularMode active --cellularBars 4 --wifiBars 3 || true
           xcrun simctl io "$UDID" recordVideo --codec h264 --force build/tur.mp4 &
