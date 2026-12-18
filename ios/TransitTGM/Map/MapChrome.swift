@@ -13,6 +13,10 @@ struct MapChrome: View {
 
     var body: some View {
         let covered = app.detent == .large || app.searching
+        // butonul urcă odată cu foaia până la ~60% din fereastră; mai sus foaia ar acoperi colțul oricum, așa că
+        // dispare (ca în Apple Maps). Limita ține și conținutul de aici mai mic decât ecranul (fără să-l împingă).
+        let limit = app.windowHeight * 0.6
+        let hidden = covered || (limit > 0 && app.sheetHeight > limit)
         VStack(spacing: 8) {
             // la 5 s verificăm dacă sursa a înghețat (pozițiile nu mai vin de > 45 s): pastila apare doar atunci
             // (sau fără conexiune / niciun autobuz) – când totul merge, autobuzele care se mișcă spun destul
@@ -35,14 +39,15 @@ struct MapChrome: View {
                 Spacer()
                 locateButton
             }
-            .padding(.bottom, app.sheetHeight + 10)
-            .opacity(covered ? 0 : 1)
-            .allowsHitTesting(!covered)
-            .animation(.smooth(duration: 0.25), value: covered)
+            .padding(.bottom, min(app.sheetHeight, limit) + 10)
+            .opacity(hidden ? 0 : 1)
+            .allowsHitTesting(!hidden)
+            .animation(.smooth(duration: 0.25), value: hidden)
         }
         .padding(.horizontal, 16)
         .padding(.top, 4)
         .ignoresSafeArea(.container, edges: .bottom)     // foaia se măsoară de la marginea ferestrei
+        .ignoresSafeArea(.keyboard)                      // tastatura (căutarea) e a foii; aici nu mută nimic
         .alert("Locația e oprită", isPresented: $showLocationOff) {
             Button("Deschide Setările") { if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } }
             Button("Nu acum", role: .cancel) {}

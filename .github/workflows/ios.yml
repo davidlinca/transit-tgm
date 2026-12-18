@@ -112,18 +112,6 @@ jobs:
             --cellularMode active --cellularBars 4 --wifiBars 3 || true
           xcrun simctl io "$UDID" recordVideo --codec h264 --force build/tur.mp4 &
           REC=$!
-          # la fiecare 25 s: unde își petrece timpul firul principal al aplicației (pentru blocaje / bucle)
-          (
-            for i in $(seq 1 16); do
-              sleep 25
-              P=$(pgrep -f "TransitTGM.app/TransitTGM" | head -1)
-              [ -z "$P" ] && continue
-              echo "=== $(date +%T) pid $P" >> build/sample.txt
-              sample "$P" 2 -mayDie -file build/s.txt >/dev/null 2>&1 || true
-              awk '/^Call graph:/{f=1} f' build/s.txt 2>/dev/null | head -220 >> build/sample.txt
-            done
-          ) &
-          SAMPLER=$!
           sleep 2
           set -o pipefail
           xcodebuild test-without-building -project TransitTGM.xcodeproj -scheme TransitTGM \
@@ -131,7 +119,6 @@ jobs:
             -resultBundlePath build/ui.xcresult CODE_SIGNING_ALLOWED=NO 2>&1 | tee ui.log | grep -E "Test Case|error:|TEST" || true
           kill -INT $REC || true
           wait $REC || true
-          kill $SAMPLER 2>/dev/null || true
           mkdir -p build/shots
           xcrun xcresulttool export attachments --path build/ui.xcresult --output-path build/shots || true
           ls -la build/shots
@@ -170,7 +157,7 @@ jobs:
           print("capturi:", n)
           PY
           cp build/tur.mp4 "$OUT/" 2>/dev/null || true
-          cp ui.log build/cpu.txt build/cpu-summary.txt build/sample.txt "$OUT/" 2>/dev/null || true
+          cp ui.log build/cpu.txt build/cpu-summary.txt "$OUT/" 2>/dev/null || true
           cp build/shots/10-dupa-60s.png build/shots/11-intunecat.png "$OUT/" 2>/dev/null || true
           cd "$OUT"
           # un branch de capturi pentru fiecare branch de lucru (ex. capturi-claude-ios-nativ)

@@ -50,13 +50,15 @@ struct RootView: View {
         @Bindable var app = app
         ZStack {
             TransitMap()
+                // înălțimea ferestrei, în care se măsoară foaia: din stratul hărții, care o acoperă mereu toată (bare,
+                // tastatură). Nimic de deasupra nu o poate schimba – măsurată din ZStack (18 dec), butonul de deasupra
+                // foii, împins de foaia sus, lungea ZStack-ul → „fereastra” → foaia → butonul… o buclă de layout fără
+                // sfârșit, care îngheța aplicația când foaia ajungea sus.
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
+                    if abs(h - app.windowHeight) > 0.5 { app.windowHeight = h }
+                }
                 .ignoresSafeArea()
             MapChrome()
-        }
-        // înălțimea întregii ferestre (cu barele de sus și de jos), în care se măsoară foaia: din mărime, nu din poziție,
-        // ca să nu se schimbe când foaia sus împinge ecranul din spate
-        .onGeometryChange(for: CGFloat.self) { $0.size.height + $0.safeAreaInsets.top + $0.safeAreaInsets.bottom } action: { h in
-            if abs(h - app.windowHeight) > 0.5 { app.windowHeight = h }
         }
         .sheet(isPresented: .constant(true)) {
             SheetRoot()

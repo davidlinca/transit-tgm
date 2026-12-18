@@ -244,3 +244,17 @@ final class SearchTests: XCTestCase {
         XCTAssertTrue(SearchView.stops(ps, query: "p").isEmpty)                              // de la 2 litere
     }
 }
+
+// MARK: - Traseele păstrate pe telefon
+final class ShapeCacheTests: XCTestCase {
+    private func rows(_ json: String) throws -> [ShapeStore.Row] { try JSONDecoder().decode([ShapeStore.Row].self, from: Data(json.utf8)) }
+
+    /// 18 dec: după importul de noapte picat, traseele aveau doar punctele GTFS (fără cele afișate) – le folosim, dar nu le păstrăm o zi.
+    func testOnlyCompleteShapesAreCached() throws {
+        let ok = try rows(#"[{"shape_id":"a","route_id":"r","coords":[[24.5,46.5],[24.6,46.6]],"display_coords":[[24.5,46.5],[24.6,46.6]]}]"#)
+        let bare = try rows(#"[{"shape_id":"a","route_id":"r","coords":[[24.5,46.5],[24.6,46.6]],"display_coords":null},{"shape_id":"b","route_id":"r","coords":[[24.5,46.5],[24.6,46.6]],"display_coords":[[24.5,46.5],[24.6,46.6]]}]"#)
+        XCTAssertTrue(ShapeStore.cacheable(ok))
+        XCTAssertFalse(ShapeStore.cacheable(bare))
+        XCTAssertFalse(ShapeStore.cacheable([]))
+    }
+}

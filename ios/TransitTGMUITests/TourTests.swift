@@ -28,13 +28,16 @@ final class TourTests: XCTestCase {
 
         // 4. un autobuz de pe hartă → pagina lui (foaia mică, harta îl urmărește)
         // autobuzele de pe hartă (adnotările MapKit pot apărea ca butoane sau ca alte elemente)
+        // MapKit nu le raportează „hittable” → apăsăm pe coordonată, dacă autobuzul e deasupra foii (foaia e mică acum)
         let bus = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label BEGINSWITH 'Linia' AND label CONTAINS ', live'")).firstMatch
-        if bus.waitForExistence(timeout: 5), bus.isHittable {
-            bus.tap()
+        if bus.waitForExistence(timeout: 5), !bus.frame.isEmpty,
+           bus.frame.midY > 120, bus.frame.midY < app.frame.height * 0.7 {
+            bus.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             sleep(4)
             shot("04-autobuz", app)
-            app.swipeUp()
+            let follow = app.buttons["Urmărește autobuzul pe hartă"].firstMatch
+            if follow.waitForExistence(timeout: 3) { drag(app, from: follow, toY: 0.1) }
             sleep(2)
             shot("05-autobuz-statii", app)
             closeAll(app)
@@ -65,10 +68,10 @@ final class TourTests: XCTestCase {
         if about.exists, about.isHittable { about.tap(); sleep(2); shot("09-despre", app) }
     }
 
-    /// Trage foaia de deasupra câmpului de căutare (zona mânerului) până la înălțimea `toY` (0 = sus, 1 = jos).
+    /// Trage foaia de un element din ea (ex. câmpul de căutare), încet, ca un deget, până la `toY` (0 = sus, 1 = jos).
     @MainActor
     private func drag(_ app: XCUIApplication, from e: XCUIElement, toY y: CGFloat) {
-        let start = e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: -0.35))
+        let start = e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y))
         start.press(forDuration: 0.15, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
     }

@@ -138,7 +138,12 @@ final class ShapeStore {
     /// v2 (13 dec): peroanele corectate după GPS (poarta estimării oprește la stația reală) → copie nouă imediat.
     private let stopsFile = ShapeStore.dir.appending(path: "shape-stops-v2.json")
 
-    private struct Row: Decodable { let shape_id: String; let route_id: String?; let coords: [[Double]]?; let display_coords: [[Double]]? }
+    struct Row: Decodable { let shape_id: String; let route_id: String?; let coords: [[Double]]?; let display_coords: [[Double]]? }
+
+    /// Se păstrează pe telefon (24 h) doar un răspuns complet: pe 18 dec importul de noapte a lăsat traseele fără
+    /// geometria afișată (03:23–10:04) – un telefon care le-ar fi luat atunci le-ar fi ținut o zi. Așa le folosim
+    /// doar acum, iar la următoarea pornire le cerem din nou.
+    static func cacheable(_ rows: [Row]) -> Bool { !rows.isEmpty && rows.allSatisfy { ($0.display_coords?.count ?? 0) > 1 } }
     /// Ordinea stațiilor pe traseu (`gtfs_shape_stops`, 1.036 de rânduri) și peroanele (`stop_platforms`, 256) – ~60 KB.
     private struct StopRow: Codable { let shape_id: String; let stop_sequence: Int; let platform_id: String? }
     private struct PlatformRow: Codable { let platform_id: String; let lat: Double; let lon: Double }
@@ -155,7 +160,7 @@ final class ShapeStore {
         if !(fresh && !shapes.isEmpty) {
             if let data = await Self.get("gtfs_shapes", select: "shape_id,route_id,coords,display_coords"),
                let rows = try? JSONDecoder().decode([Row].self, from: data) {
-                try? data.write(to: file)
+                if Self.cacheable(rows) { try? data.write(to: file) }
                 apply(rows)
             }
         }
