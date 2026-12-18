@@ -65,23 +65,33 @@ final class TourTests: XCTestCase {
                 line.tap()
                 sleep(6)
                 shot("07-linia", app)
-                let stop = app.cells.element(boundBy: 5)
+                // rândul unei stații cunoscute a liniei 20 (al 6-lea rând putea fi autobuzul dintre stații)
+                let byName = NSPredicate(format: "label BEGINSWITH 'Liceul Electromureș'")
+                let cell = app.cells.containing(byName).firstMatch
+                let button = app.buttons.matching(byName).firstMatch
+                let stop = cell.exists ? cell : button.exists ? button : app.cells.element(boundBy: 5)
                 if stop.exists, stop.isHittable { stop.tap(); sleep(5); shot("08-statia", app) }
             }
             closeAll(app)
         }
 
         // 6. „Despre”
-        if search.waitForExistence(timeout: 5) { search.swipeUp(); sleep(1) }
+        if search.waitForExistence(timeout: 5) { drag(app, from: search, toY: 0.08); sleep(1) }
         let about = app.buttons["Cum calculăm timpii · Despre"].firstMatch
         for _ in 0..<10 where !(about.exists && about.isHittable) { app.swipeUp() }
         if about.exists, about.isHittable { about.tap(); sleep(2); shot("09-despre", app) }
     }
 
-    /// Trage foaia de un element din ea (ex. câmpul de căutare), încet, ca un deget, până la `toY` (0 = sus, 1 = jos).
+    /// Trage foaia încet, ca un deget, până la `toY` (0 = sus, 1 = jos): din mânerul foii, dacă iOS îl expune
+    /// (VoiceOver: „Sheet Grabber”), altfel din elementul dat. Pornită de pe un buton, tragerea în sus nu mișca
+    /// mereu foaia (18 dec: o dată da, o dată nu).
     @MainActor
     private func drag(_ app: XCUIApplication, from e: XCUIElement, toY y: CGFloat) {
-        let start = e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let grabber = app.descendants(matching: .any).matching(identifier: "Sheet Grabber").firstMatch
+        let useGrabber = grabber.exists && !grabber.frame.isEmpty
+        let handle = useGrabber ? grabber : e
+        print("Turul: trag foaia din \(useGrabber ? "mâner" : "element") \(handle.frame)")
+        let start = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y))
         start.press(forDuration: 0.15, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
     }
