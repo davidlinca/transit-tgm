@@ -5,11 +5,15 @@
 -- colectarea mergea, doar potrivirea era oprită.
 --
 -- 1. Vindecare automată: la 5 minute, dacă vreun traseu e fără geometrie, îl refacem din puncte. Jobul rulează ca
---    postgres (fără limita de 8 s a API-ului); când totul e în regulă, doar verifică 69 de rânduri.
+--    postgres (fără limita de 8 s a API-ului); când totul e în regulă, doar verifică 69 de rânduri. Nu în primele
+--    10 minute după pornirea importului (`collector_state.last_gtfs_import`): acolo traseele sunt fără geometrie pe
+--    drept, iar importul și-o face singur – două refaceri deodată s-ar aștepta una pe alta și ar pica importul.
 select cron.schedule(
   'tgm-shape-geoms-heal',
   '*/5 * * * *',
-  $$select public.refresh_shape_geoms() where exists (select 1 from public.gtfs_shapes where geom is null or length_m is null)$$
+  $$select public.refresh_shape_geoms()
+     where exists (select 1 from public.gtfs_shapes where geom is null or length_m is null)
+       and not exists (select 1 from public.collector_state where last_gtfs_import > now() - interval '10 minutes')$$
 );
 
 -- 2. Alertă: autobuze cu GPS proaspăt (≥ 30, ca la „flota”), dar niciunul legat de o cursă în ultimele 5 minute →
