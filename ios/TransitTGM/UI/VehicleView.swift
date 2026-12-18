@@ -124,6 +124,8 @@ struct VehicleView: View {
             HStack(spacing: 10) {
                 Button {
                     app.following.toggle()
+                    // „nu mai urmăresc autobuzul” (apăsat de tine, nu harta mutată cu degetul) → nici pe ecranul de blocare
+                    if !app.following, activities.isRunning(for: v.vehicle_id) { activities.end(immediately: true) }
                 } label: {
                     Label(app.following ? String(localized: "Urmărit") : String(localized: "Urmărește"),
                           systemImage: app.following ? "location.fill" : "location")

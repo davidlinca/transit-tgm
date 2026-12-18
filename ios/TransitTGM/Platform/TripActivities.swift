@@ -31,17 +31,34 @@ final class TripActivities {
         current = try? Activity.request(attributes: attrs, content: .init(state: state, staleDate: arrival.addingTimeInterval(120)), pushType: nil)
     }
 
-    /// Din aplicație: estimarea nouă pentru stația ta. Fără stație (autobuzul a trecut de ea) → se încheie.
+    /// Ce face activitatea când se schimbă urmărirea din aplicație. Activitatea de pe ecranul de blocare ESTE urmărirea
+    /// (autobuzul ăsta, spre stația asta) – David, 18 dec: „dacă nu mai vreau să urmăresc autobuzul, activitatea nu ar
+    /// trebui să mai apară”. Până atunci, închiderea paginii autobuzului o lăsa pe ecran până se învechea.
+    enum Outcome: Equatable { case update, endNow, passed }
+    static func outcome(activityVehicle: String, activityStop: String, vehicleID: String?, followStop: String?) -> Outcome {
+        guard vehicleID == activityVehicle else { return .endNow }       // pagina autobuzului închisă / alt autobuz
+        guard let s = followStop else { return .passed }                 // urmărirea s-a oprit singură: a trecut de stație
+        return s == activityStop ? .update : .endNow                     // altă stație aleasă: activitatea era pentru cealaltă
+    }
+
+    /// Din aplicație: estimarea nouă pentru stația ta; urmărirea oprită → activitatea pleacă de pe ecran.
     func update(follow: AppState.FollowStop?, vehicleID: String?, remaining: Int?) {
-        guard let a = current, a.activityState == .active, vehicleID == a.attributes.vehicleID else { return }
-        guard let fs = follow, fs.platform.platform_id == a.attributes.platformID else {
-            // autobuzul a trecut de stația ta (urmărirea s-a oprit singură): o închidem după un minut
+        guard let a = current, a.activityState == .active else { return }
+        switch Self.outcome(activityVehicle: a.attributes.vehicleID, activityStop: a.attributes.platformID,
+                            vehicleID: vehicleID, followStop: follow?.platform.platform_id) {
+        case .endNow:
+            end(immediately: true)
+            return
+        case .passed:
+            // autobuzul a trecut de stația ta: o lăsăm un minut, cu „a trecut”, apoi pleacă singură
             let st = BusTripAttributes.ContentState(arrival: Date(), source: a.content.state.source, remaining: 0, phase: .passed, updatedAt: Date())
             Task { await a.end(ActivityContent(state: st, staleDate: nil), dismissalPolicy: .after(Date().addingTimeInterval(60))) }
             current = nil
             return
+        case .update:
+            break
         }
-        guard let arrival = fs.arrival else { return }
+        guard let fs = follow, let arrival = fs.arrival else { return }
         let source = fs.source ?? "orar"
         let phase = BusTripAttributes.ContentState.phase(arrival: arrival, source: source, remaining: remaining)
         let st = BusTripAttributes.ContentState(arrival: arrival, source: source, remaining: remaining, phase: phase, updatedAt: Date())

@@ -258,3 +258,18 @@ final class ShapeCacheTests: XCTestCase {
         XCTAssertFalse(ShapeStore.cacheable([]))
     }
 }
+
+// MARK: - Activitatea de pe ecranul de blocare urmează urmărirea din aplicație
+final class LiveActivityFollowTests: XCTestCase {
+    private func o(_ vehicle: String?, _ stop: String?) -> TripActivities.Outcome {
+        TripActivities.outcome(activityVehicle: "b1", activityStop: "s1", vehicleID: vehicle, followStop: stop)
+    }
+
+    func testEndsWhenYouStopFollowing() {
+        XCTAssertEqual(o("b1", "s1"), .update)        // același autobuz, aceeași stație: minutele noi
+        XCTAssertEqual(o(nil, nil), .endNow)          // pagina autobuzului închisă
+        XCTAssertEqual(o("b2", "s1"), .endNow)        // alt autobuz ales
+        XCTAssertEqual(o("b1", "s2"), .endNow)        // altă stație: activitatea era pentru cealaltă
+        XCTAssertEqual(o("b1", nil), .passed)         // autobuzul a trecut de stație: „a trecut”, apoi pleacă singură
+    }
+}
