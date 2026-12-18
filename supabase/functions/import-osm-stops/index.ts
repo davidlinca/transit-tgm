@@ -111,10 +111,12 @@ async function selectAll(table: string, cols: string, ...orderBy: string[]): Pro
 // ~1–2 min blochează coada pg_net și, odată cu ea, colectarea pozițiilor. ?wait=1 = sincron, cu raportul (teste).
 // Doar joburile noastre (pg_cron) pornesc funcția: antetul `x-cron-secret` = secretul din app_settings, generat în baza
 // de date și citit de aici cu cheia de serviciu (18 dec 2026; până atunci oricine știa adresa o putea porni).
+// Până există secretul (înainte de migrația 20261218150000) funcția rămâne deschisă, ca înainte: ordinea în care se
+// aplică migrația și se publică funcția nu poate opri colectarea. După aceea: fără secret → 401.
 let cronSecret: string | null = null;
-async function readCronSecret(): Promise<string | null> {
-  const { data } = await supabase.from("app_settings").select("value").eq("key", "edge_cron_secret").maybeSingle();
-  return (data?.value as string | undefined) ?? null;
+async function readCronSecret(): Promise<{ ok: boolean; value: string | null }> {
+  const { data, error } = await supabase.from("app_settings").select("value").eq("key", "edge_cron_secret").maybeSingle();
+  return { ok: !error, value: (data?.value as string | undefined) ?? null };
 }
 function sameSecret(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
@@ -124,10 +126,12 @@ function sameSecret(a: string, b: string): boolean {
 }
 async function authorized(req: Request): Promise<boolean> {
   const got = req.headers.get("x-cron-secret") ?? "";
-  if (!got) return false;
-  if (cronSecret && sameSecret(got, cronSecret)) return true;
-  cronSecret = await readCronSecret();                 // prima cerere sau secret schimbat
-  return !!cronSecret && sameSecret(got, cronSecret);
+  if (cronSecret && got && sameSecret(got, cronSecret)) return true;
+  const s = await readCronSecret();                    // prima cerere, secret schimbat sau încă neconfigurat
+  if (!s.ok) return false;                             // baza nu răspunde: refuzăm (oricum nu am putea lucra)
+  cronSecret = s.value;
+  if (cronSecret === null) return true;                // înainte de migrație: deschisă, ca până acum
+  return !!got && sameSecret(got, cronSecret);
 }
 
 Deno.serve(async (req) => {

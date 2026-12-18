@@ -392,7 +392,8 @@ final class PulseController {
         let front = min(12, band * 0.08)                             // cât de scurt se stinge în față
         guard head > 0, head - band < length else { return nil }
         func f(_ m: Double) -> CGFloat { CGFloat(min(1, max(0, m / length))) }
-        let stops: [(Double, CGFloat)] = [(head - band, 0), (head - band * 0.45, 0.28), (head, 0.75), (head + front, 0)]
+        // capul aproape alb, coada se stinge moale (18 dec: pe video, 0,75 se vedea prea puțin pe liniile închise)
+        let stops: [(Double, CGFloat)] = [(head - band, 0), (head - band * 0.45, 0.35), (head, 0.9), (head + front, 0)]
         var colors: [UIColor] = [base], locations: [CGFloat] = [0]
         for (m, light) in stops {
             let l = max(locations.last ?? 0, f(m))
