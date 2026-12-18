@@ -127,10 +127,13 @@ jobs:
           # consumul de procesor cu harta pe ecran (Simulator ≠ telefon, dar arată ordinul de mărime și regresiile):
           # 60 s după pornire, eșantion la 1 s timp de 60 s
           xcrun simctl terminate "$UDID" ro.transittgm.app || true
-          # o poziție nouă (câțiva cm mai încolo): altfel Simulatorul dă doar locația veche, iar MapKit desenează punctul gri
-          xcrun simctl location "$UDID" set 46.54461,24.55781 || true
           xcrun simctl launch "$UDID" ro.transittgm.app
-          sleep 60
+          sleep 10
+          xcrun simctl io "$UDID" screenshot build/shots/10a-pornire.png || true
+          # o poziție nouă, la ~6 m, cu aplicația pornită: Simulatorul nu dă singur poziții noi (un telefon da), iar
+          # la repornire MapKit poate primi doar locația veche și desenează punctul gri
+          xcrun simctl location "$UDID" set 46.54465,24.55785 || true
+          sleep 50
           PID=$(pgrep -f "TransitTGM.app/TransitTGM" | head -1)
           : > build/cpu.txt
           for i in $(seq 1 60); do ps -o %cpu= -p "$PID" >> build/cpu.txt 2>/dev/null || true; sleep 1; done
@@ -162,7 +165,7 @@ jobs:
           PY
           cp build/tur.mp4 "$OUT/" 2>/dev/null || true
           cp ui.log build/cpu.txt build/cpu-summary.txt "$OUT/" 2>/dev/null || true
-          cp build/shots/10-dupa-60s.png build/shots/11-intunecat.png "$OUT/" 2>/dev/null || true
+          cp build/shots/10a-pornire.png build/shots/10-dupa-60s.png build/shots/11-intunecat.png "$OUT/" 2>/dev/null || true
           cd "$OUT"
           # un branch de capturi pentru fiecare branch de lucru (ex. capturi-claude-ios-nativ)
           DEST="capturi-${GITHUB_REF_NAME//\//-}"
