@@ -12,6 +12,18 @@ struct HomeView: View {
     @State private var store = NearbyStore()
 
     private enum Phase { case denied, loading, failed, empty, ready }
+
+    /// Cea mai apropiată stație (din catalog) la ≤ 700 m: lista goală înseamnă atunci „niciun autobuz în curând”
+    /// (noaptea, duminica devreme), nu „nicio stație”.
+    private var nearestStop: Platform? {
+        guard let l = location.location else { return nil }
+        var best: (p: Platform, d: Double)?
+        for p in catalog.platforms {
+            let d = l.distance(from: CLLocation(latitude: p.lat, longitude: p.lon))
+            if d <= 700, d < (best?.d ?? .infinity) { best = (p, d) }
+        }
+        return best?.p
+    }
     private var phase: Phase {
         if location.denied { return .denied }
         if !store.lines.isEmpty { return .ready }
@@ -164,12 +176,23 @@ struct HomeView: View {
                 Button("Încearcă din nou") { retry() }.buttonStyle(.glassProminent)
             }
         case .empty:
-            ContentUnavailableView {
-                Label("Nicio stație aproape", systemImage: "mappin.slash")
-            } description: {
-                Text("Nu e nicio stație la mai puțin de 700 m. Caută una sau mută harta.")
-            } actions: {
-                Button("Caută o stație") { app.searching = true }.buttonStyle(.glassProminent)
+            if let near = nearestStop {
+                ContentUnavailableView {
+                    Label("Niciun autobuz în curând", systemImage: "moon.zzz")
+                } description: {
+                    Text("La stațiile din jurul tău nu vine niciun autobuz în următoarea oră și jumătate.")
+                } actions: {
+                    Button(String(localized: "Vezi stația \(near.name)")) { app.open(.stop(near)) }.buttonStyle(.glassProminent)
+                    Button("Caută o linie") { app.searching = true }
+                }
+            } else {
+                ContentUnavailableView {
+                    Label("Nicio stație aproape", systemImage: "mappin.slash")
+                } description: {
+                    Text("Nu e nicio stație la mai puțin de 700 m. Caută una sau mută harta.")
+                } actions: {
+                    Button("Caută o stație") { app.searching = true }.buttonStyle(.glassProminent)
+                }
             }
         }
     }
@@ -194,8 +217,13 @@ struct HomeView: View {
                 Button("Încearcă din nou") { retry() }.font(.onest(.subheadline, .semibold))
             }
         case .empty:
-            Label("Nicio stație la mai puțin de 700 m.", systemImage: "mappin.slash")
-                .font(.onest(.subheadline)).foregroundStyle(.secondary)
+            if nearestStop != nil {
+                Label("Niciun autobuz în următoarea oră și jumătate la stațiile din jur.", systemImage: "moon.zzz")
+                    .font(.onest(.subheadline)).foregroundStyle(.secondary)
+            } else {
+                Label("Nicio stație la mai puțin de 700 m.", systemImage: "mappin.slash")
+                    .font(.onest(.subheadline)).foregroundStyle(.secondary)
+            }
         }
     }
 

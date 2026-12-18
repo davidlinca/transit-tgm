@@ -16,13 +16,13 @@ final class TourTests: XCTestCase {
         sleep(12)
         shot("01-aproape", app)
 
-        // 2. foaia trasă sus: lista în prim-plan
-        if search.waitForExistence(timeout: 5) { search.swipeUp() }
+        // 2. foaia trasă sus de mâner (ca un deget, nu un „flick”): lista în prim-plan
+        if search.waitForExistence(timeout: 5) { drag(app, from: search, toY: 0.08) }
         sleep(2)
         shot("02-aproape-sus", app)
 
         // 3. foaia mică: harta în prim-plan
-        if search.exists { search.swipeDown(); sleep(1); search.swipeDown() }
+        if search.exists { drag(app, from: search, toY: 0.97) }
         sleep(3)
         shot("03-harta", app)
 
@@ -63,6 +63,14 @@ final class TourTests: XCTestCase {
         let about = app.buttons["Cum calculăm timpii · Despre"].firstMatch
         for _ in 0..<4 where !(about.exists && about.isHittable) { app.swipeUp() }
         if about.exists, about.isHittable { about.tap(); sleep(2); shot("09-despre", app) }
+    }
+
+    /// Trage foaia de deasupra câmpului de căutare (zona mânerului) până la înălțimea `toY` (0 = sus, 1 = jos).
+    @MainActor
+    private func drag(_ app: XCUIApplication, from e: XCUIElement, toY y: CGFloat) {
+        let start = e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: -0.35))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y))
+        start.press(forDuration: 0.15, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
     }
 
     /// Înapoi la „Aproape”: „Înapoi” din bara foii sau „Închide”, de câte ori e nevoie.
