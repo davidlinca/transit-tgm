@@ -9,6 +9,7 @@ final class TourTests: XCTestCase {
     @MainActor
     func testTour() throws {
         let app = XCUIApplication()
+        app.launchArguments = ["-TGMTour"]           // autobuzele la ≤ 10 cadre/s, ca XCUITest să vadă aplicația „liniștită”
         app.launch()
         let search = app.buttons["Caută o linie sau o stație"].firstMatch
 

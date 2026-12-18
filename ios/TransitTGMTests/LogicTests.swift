@@ -151,8 +151,8 @@ final class FrameRateTests: XCTestCase {
     func testFollowsOnScreenSpeed() {
         XCTAssertEqual(fps(12, 13.2), 3)            // zoom ~12: tot orașul, pași de un pixel (ecran @3x)
         XCTAssertEqual(fps(12, 3.29), 11)           // zoom ~14
-        XCTAssertEqual(fps(12, 0.82), 30)           // zoom ~16: limita Normal
-        XCTAssertEqual(fps(12, 0.41), 30)           // zoom ~17
+        XCTAssertEqual(fps(12, 0.82), 24)           // zoom ~16: limita Normal
+        XCTAssertEqual(fps(12, 0.41), 24)           // zoom ~17
         XCTAssertEqual(fps(0, 0.41), 1)             // toate autobuzele din ecran stau
     }
 
@@ -174,7 +174,7 @@ final class FrameRateTests: XCTestCase {
         XCTAssertEqual(fps(0, 13.2, anim: true), 20)                 // rotire / ocolire în curs
         XCTAssertEqual(fps(0, 13.2, cam: true), 20)                  // harta se mișcă: autobuzele noi intră în ecran
         XCTAssertEqual(fps(12, 0.41, covered: true), 2)              // panou mare / foi peste hartă
-        XCTAssertEqual(fps(12, 0.41), 30)                            // modul 3D: aceleași imagini, aceleași limite
+        XCTAssertEqual(fps(12, 0.41), 24)                            // modul 3D: aceleași imagini, aceleași limite
         XCTAssertEqual(fps(.infinity, 0.41), 1)                      // date stricate → minimul, nu un crash
     }
 }

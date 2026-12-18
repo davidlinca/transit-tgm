@@ -307,6 +307,7 @@ final class MapCoordinator: NSObject, MKMapViewDelegate {
         var fps = FrameRate.buses(maxSpeed: buses.maxVisibleSpeed, metersPerPoint: mpp, mode: energy,
                                   animating: buses.animating, cameraMoving: cameraMoving, covered: covered,
                                   scale: Double(map.traitCollection.displayScale))
+        if Self.tour { fps = min(fps, 10) }                          // turul automat (vezi `tour`) – doar autobuzele
         if pulse.wantsFrames { fps = max(fps, 60) }                    // unda: lină (MapKit o desenează în linie)
         if routes.drawing { fps = max(fps, 60) }                     // traseul nou se desenează (0,7 s)
         MapDiagnostics.shared.target(fps: fps, speed: buses.maxVisibleSpeed, dodging: buses.dodging,
@@ -315,6 +316,11 @@ final class MapCoordinator: NSObject, MKMapViewDelegate {
         lastFPS = fps
         link.preferredFrameRateRange = CAFrameRateRange(minimum: max(1, fps / 2), maximum: fps, preferred: fps)
     }
+
+    /// Turul automat din CI (UI test, argumentul `-TGMTour`): XCUITest așteaptă ca aplicația să stea între pași, iar cu
+    /// autobuzele mutate de 24 de ori pe secundă nu mai stătea niciodată (18 dec: „Timed out while launching”) – acolo
+    /// cel mult 10 cadre pe secundă. Pe telefon nu se schimbă nimic.
+    static let tour = ProcessInfo.processInfo.arguments.contains("-TGMTour")
 
     /// Ce drum pulsează: întâi autobuzul urmărit spre stația ta, altfel linia aleasă (sensul ales).
     private func updatePulse() {
