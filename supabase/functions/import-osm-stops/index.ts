@@ -109,7 +109,29 @@ async function selectAll(table: string, cols: string, ...orderBy: string[]): Pro
 
 // pg_cron (prin pg_net) primește răspuns imediat (202) și importul continuă în fundal: o cerere ținută deschisă
 // ~1–2 min blochează coada pg_net și, odată cu ea, colectarea pozițiilor. ?wait=1 = sincron, cu raportul (teste).
-Deno.serve((req) => {
+// Doar joburile noastre (pg_cron) pornesc funcția: antetul `x-cron-secret` = secretul din app_settings, generat în baza
+// de date și citit de aici cu cheia de serviciu (18 dec 2026; până atunci oricine știa adresa o putea porni).
+let cronSecret: string | null = null;
+async function readCronSecret(): Promise<string | null> {
+  const { data } = await supabase.from("app_settings").select("value").eq("key", "edge_cron_secret").maybeSingle();
+  return (data?.value as string | undefined) ?? null;
+}
+function sameSecret(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+async function authorized(req: Request): Promise<boolean> {
+  const got = req.headers.get("x-cron-secret") ?? "";
+  if (!got) return false;
+  if (cronSecret && sameSecret(got, cronSecret)) return true;
+  cronSecret = await readCronSecret();                 // prima cerere sau secret schimbat
+  return !!cronSecret && sameSecret(got, cronSecret);
+}
+
+Deno.serve(async (req) => {
+  if (!(await authorized(req))) return new Response("forbidden", { status: 401 });
   if (new URL(req.url).searchParams.get("wait") === "1") return run();
   EdgeRuntime.waitUntil(run().then(async (r) => console.log(await r.text())).catch((e) => console.error(e)));
   return Response.json({ ok: true, started: true }, { status: 202 });
