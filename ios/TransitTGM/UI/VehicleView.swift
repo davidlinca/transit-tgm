@@ -77,7 +77,10 @@ struct VehicleView: View {
             .accessibilityElement(children: .combine)
             Spacer(minLength: 0)
             if app.path.count <= 1 {
-                Button(role: .close) { app.closeTop() }
+                // cu etichetă proprie: în afara barei de sus, `role: .close` singur se desena ca text („Închideți”)
+                Button(role: .close) { app.closeTop() } label: {
+                    Image(systemName: "xmark").font(.body.weight(.semibold)).frame(width: 30, height: 30)
+                }
                     .buttonStyle(.glass)
                     .buttonBorderShape(.circle)
                     .accessibilityLabel(String(localized: "Închide"))

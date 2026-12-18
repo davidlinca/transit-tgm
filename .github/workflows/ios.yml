@@ -127,6 +127,8 @@ jobs:
           # consumul de procesor cu harta pe ecran (Simulator ≠ telefon, dar arată ordinul de mărime și regresiile):
           # 60 s după pornire, eșantion la 1 s timp de 60 s
           xcrun simctl terminate "$UDID" ro.transittgm.app || true
+          # o poziție nouă (câțiva cm mai încolo): altfel Simulatorul dă doar locația veche, iar MapKit desenează punctul gri
+          xcrun simctl location "$UDID" set 46.54461,24.55781 || true
           xcrun simctl launch "$UDID" ro.transittgm.app
           sleep 60
           PID=$(pgrep -f "TransitTGM.app/TransitTGM" | head -1)
