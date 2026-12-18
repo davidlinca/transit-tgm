@@ -36,8 +36,9 @@ final class TourTests: XCTestCase {
             bus.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             sleep(4)
             shot("04-autobuz", app)
-            let follow = app.buttons["Urmărește autobuzul pe hartă"].firstMatch
-            if follow.waitForExistence(timeout: 3) { drag(app, from: follow, toY: 0.1) }
+            // foaia e mică: o tragem sus din antet (butonul de închidere e mereu vizibil acolo)
+            let close = app.buttons["Închide"].firstMatch
+            if close.waitForExistence(timeout: 3) { drag(app, from: close, toY: 0.1) }
             sleep(2)
             shot("05-autobuz-statii", app)
             closeAll(app)
