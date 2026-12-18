@@ -1,4 +1,5 @@
 import AppIntents
+import CoreLocation
 import SwiftUI
 import WidgetKit
 
@@ -12,7 +13,7 @@ struct SavedStopWidget: Widget {
                 .containerBackground(.background, for: .widget)
         }
         .configurationDisplayName("Stația mea")
-        .description("Următoarele autobuze la o stație salvată, cu sursa orei: live sau orar.")
+        .description("Următoarele autobuze la stația ta, cu sursa orei. Automat: stația salvată de lângă tine.")
         .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular, .accessoryInline])
     }
 }
@@ -24,6 +25,8 @@ struct StopEntry: TimelineEntry {
     let arrivals: [ArrivalRow]
     let state: State
     let fetchedAt: Date
+    /// Stația aleasă automat (lângă tine) – o arătăm cu săgeata de locație, nu cu steaua.
+    var automatic = false
 
     /// Sosirile încă de venit la ora intrării.
     var upcoming: [ArrivalRow] { arrivals.filter { $0.arrival_at > date.addingTimeInterval(-20) } }
@@ -66,21 +69,30 @@ struct StopProvider: AppIntentTimelineProvider {
         let start = Calendar.current.dateInterval(of: .minute, for: now)?.start ?? now
         let entries = (0..<30).map { i in
             StopEntry(date: i == 0 ? now : start.addingTimeInterval(Double(i) * 60), stop: e.stop, arrivals: e.arrivals,
-                      state: .ok, fetchedAt: now)
+                      state: .ok, fetchedAt: now, automatic: e.automatic)
         }
         return Timeline(entries: entries, policy: .after(now.addingTimeInterval(15 * 60)))
     }
 
     private func fetch(_ c: SelectStopIntent, now: Date) async -> StopEntry {
-        // stația aleasă (cu stop_id-urile de acum din App Group) sau prima salvată
+        // stația aleasă (cu stop_id-urile de acum din App Group) sau, automat, cea de lângă tine
         let saved = SharedStore.savedStops()
-        let stop = c.stop.map { s in saved.first { $0.platformID == s.id }.map(StopEntity.init) ?? s } ?? saved.first.map(StopEntity.init)
+        let stop: StopEntity?
+        var automatic = false
+        if let s = c.stop {
+            stop = saved.first { $0.platformID == s.id }.map(StopEntity.init) ?? s
+        } else {
+            let here = WidgetPlace.current(now: now)
+            stop = SharedStore.automaticStop(saved: saved, platforms: saved.isEmpty || here != nil ? SharedStore.platforms() : [],
+                                             lat: here?.lat, lon: here?.lon).map(StopEntity.init)
+            automatic = stop != nil && here != nil
+        }
         guard let stop else { return StopEntry(date: now, stop: nil, arrivals: [], state: .noSaved, fetchedAt: now) }
         do {
             let rows = try await TransitAPI.arrivals(platformID: stop.id, stopIDs: stop.stopIDs, limit: 8)
-            return StopEntry(date: now, stop: stop, arrivals: rows, state: .ok, fetchedAt: now)
+            return StopEntry(date: now, stop: stop, arrivals: rows, state: .ok, fetchedAt: now, automatic: automatic)
         } catch {
-            return StopEntry(date: now, stop: stop, arrivals: [], state: .failed, fetchedAt: now)
+            return StopEntry(date: now, stop: stop, arrivals: [], state: .failed, fetchedAt: now, automatic: automatic)
         }
     }
 }
@@ -144,7 +156,8 @@ struct StopWidgetView: View {
 
     private func header(lines: Int) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
-            Image(systemName: "star.fill").font(.system(size: 11, weight: .bold)).foregroundStyle(.yellow)
+            Image(systemName: entry.automatic ? "location.fill" : "star.fill").font(.system(size: 11, weight: .bold))
+                .foregroundStyle(entry.automatic ? Color.accentColor : .yellow)
             Text(entry.stop?.name ?? String(localized: "Stația mea"))
                 .font(.onest(size: 14, .bold)).lineLimit(lines).minimumScaleFactor(0.85)
                 .widgetAccentable()
@@ -232,5 +245,19 @@ struct StopWidgetView: View {
             return Text("\(a.route_short_name ?? "") · \(t.small.map { "\(t.big) \($0)" } ?? t.big) · \(ArrivalText.source(a.source))")
         }
         return Text(entry.stop?.name ?? String(localized: "Transit TGM"))
+    }
+}
+
+/// Unde ești, pentru „Automat”: locația sistemului (dacă aplicația are voie la locație și pentru widget-uri și e din
+/// ultima jumătate de oră), altfel ultimul loc văzut de aplicație (din ultimele 12 ore). Fără cereri GPS noi din widget.
+enum WidgetPlace {
+    static func current(now: Date) -> (lat: Double, lon: Double)? {
+        let m = CLLocationManager()
+        if m.isAuthorizedForWidgetUpdates, let l = m.location, now.timeIntervalSince(l.timestamp) < 30 * 60,
+           l.horizontalAccuracy >= 0, l.horizontalAccuracy < 2_000 {
+            return (l.coordinate.latitude, l.coordinate.longitude)
+        }
+        if let p = SharedStore.lastPlace(), now.timeIntervalSince(p.at) < 12 * 3_600 { return (p.lat, p.lon) }
+        return nil
     }
 }

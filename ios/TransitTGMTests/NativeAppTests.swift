@@ -273,3 +273,46 @@ final class LiveActivityFollowTests: XCTestCase {
         XCTAssertEqual(o("b1", nil), .passed)         // autobuzul a trecut de stație: „a trecut”, apoi pleacă singură
     }
 }
+
+// MARK: - Widget-ul „Automat”: stația de lângă tine
+final class AutomaticStopTests: XCTestCase {
+    private func s(_ id: String, _ lat: Double, _ lon: Double) -> SharedStore.SavedStop {
+        SharedStore.SavedStop(platformID: id, stopID: nil, name: id, lat: lat, lon: lon)
+    }
+    // acasă (Tudor) și la serviciu (centru), ~3 km distanță
+    private lazy var home = s("acasa", 46.5340, 24.5900)
+    private lazy var work = s("serviciu", 46.5446, 24.5578)
+    private lazy var other = s("peron-departe", 46.5600, 24.5200)
+
+    func testPicksTheSavedStopNearYou() {
+        let saved = [home, work]
+        XCTAssertEqual(SharedStore.automaticStop(saved: saved, platforms: [], lat: 46.5342, lon: 24.5905)?.platformID, "acasa")
+        XCTAssertEqual(SharedStore.automaticStop(saved: saved, platforms: [], lat: 46.5448, lon: 24.5580)?.platformID, "serviciu")
+    }
+
+    func testElsewhereUsesTheNearestPlatformThenFallsBack() {
+        let saved = [home, work]
+        // în alt cartier (> 1,5 km de ambele), lângă un peron: peronul de acolo
+        XCTAssertEqual(SharedStore.automaticStop(saved: saved, platforms: [other], lat: 46.5601, lon: 24.5202)?.platformID, "peron-departe")
+        // departe de tot: tot cea salvată mai aproape
+        XCTAssertEqual(SharedStore.automaticStop(saved: saved, platforms: [], lat: 46.5601, lon: 24.5202)?.platformID, "serviciu")
+        // fără loc cunoscut: prima salvată; fără nimic salvat și fără loc: nimic
+        XCTAssertEqual(SharedStore.automaticStop(saved: saved, platforms: [other], lat: nil, lon: nil)?.platformID, "acasa")
+        XCTAssertNil(SharedStore.automaticStop(saved: [], platforms: [other], lat: nil, lon: nil))
+        // fără stații salvate, lângă un peron: peronul
+        XCTAssertEqual(SharedStore.automaticStop(saved: [], platforms: [other], lat: 46.5603, lon: 24.5199)?.platformID, "peron-departe")
+    }
+
+    func testStartLocationMustBeFreshAndRoughlyRight() {
+        let now = Date()
+        let fresh = CLLocation(coordinate: .init(latitude: 46.54, longitude: 24.55), altitude: 0, horizontalAccuracy: 65,
+                               verticalAccuracy: -1, timestamp: now.addingTimeInterval(-60))
+        let old = CLLocation(coordinate: .init(latitude: 46.54, longitude: 24.55), altitude: 0, horizontalAccuracy: 65,
+                             verticalAccuracy: -1, timestamp: now.addingTimeInterval(-600))
+        let vague = CLLocation(coordinate: .init(latitude: 46.54, longitude: 24.55), altitude: 0, horizontalAccuracy: 3_000,
+                               verticalAccuracy: -1, timestamp: now)
+        XCTAssertTrue(LocationService.usableAtStart(fresh, now: now))
+        XCTAssertFalse(LocationService.usableAtStart(old, now: now))
+        XCTAssertFalse(LocationService.usableAtStart(vague, now: now))
+    }
+}

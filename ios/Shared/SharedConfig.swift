@@ -60,6 +60,46 @@ enum SharedStore {
     static func setSavedStops(_ stops: [SavedStop]) {
         if let d = try? JSONEncoder().encode(stops) { defaults.set(d, forKey: savedKey) }
     }
+
+    // MARK: Widget-ul „Automat” (18 dec)
+    // „Vine în X minute la stația mea”, pe ecranul de blocare, fără să alegi stația: widget-ul ia stația salvată de lângă
+    // tine (acasă dimineața, la serviciu seara). Totul rămâne pe telefon: locul tău nu pleacă nicăieri; serverul vede doar
+    // stația cerută, ca până acum.
+    private static let placeKey = "lastPlace.v1", platformsKey = "platforms.v1"
+
+    /// Ultimul loc văzut de aplicație (rotunjit la ~10 m), pentru widget când nu are o locație a lui.
+    struct Place: Codable, Equatable { let lat: Double; let lon: Double; let at: Date }
+
+    static func lastPlace() -> Place? {
+        defaults.data(forKey: placeKey).flatMap { try? JSONDecoder().decode(Place.self, from: $0) }
+    }
+    static func setLastPlace(lat: Double, lon: Double, at: Date = Date()) {
+        let p = Place(lat: (lat * 10_000).rounded() / 10_000, lon: (lon * 10_000).rounded() / 10_000, at: at)
+        if let d = try? JSONEncoder().encode(p) { defaults.set(d, forKey: placeKey) }
+    }
+
+    /// Toate peroanele (nume, coordonate, stop_id-uri) – pentru „cea mai apropiată stație” când nu ai nimic salvat.
+    static func platforms() -> [SavedStop] {
+        defaults.data(forKey: platformsKey).flatMap { try? JSONDecoder().decode([SavedStop].self, from: $0) } ?? []
+    }
+    static func setPlatforms(_ p: [SavedStop]) {
+        guard let d = try? JSONEncoder().encode(p), d != defaults.data(forKey: platformsKey) else { return }
+        defaults.set(d, forKey: platformsKey)
+    }
+
+    /// Stația aleasă automat: cea salvată mai aproape de tine (≤ 1,5 km); altfel, dacă ești în alt cartier, peronul cel mai
+    /// apropiat (≤ 700 m); altfel cea salvată mai aproape; fără loc cunoscut – prima salvată. Nil: nimic de arătat.
+    static func automaticStop(saved: [SavedStop], platforms: [SavedStop], lat: Double?, lon: Double?) -> SavedStop? {
+        guard let lat, let lon else { return saved.first }
+        func d(_ s: SavedStop) -> Double {                      // metri, suficient de exact la scara unui oraș
+            let ky = 111_320.0, kx = 111_320.0 * cos(lat * .pi / 180)
+            return hypot((s.lat - lat) * ky, (s.lon - lon) * kx)
+        }
+        let nearSaved = saved.min { d($0) < d($1) }
+        if let s = nearSaved, d(s) <= 1_500 { return s }
+        if let p = platforms.min(by: { d($0) < d($1) }), d(p) <= 700 { return p }
+        return nearSaved
+    }
 }
 
 /// O sosire, așa cum o întoarce `stop_arrivals` (folosită și de widget și de Siri – fără restul aplicației).

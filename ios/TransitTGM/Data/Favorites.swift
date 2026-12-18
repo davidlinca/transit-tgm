@@ -59,6 +59,12 @@ final class FavoritesStore {
         TransitShortcuts.updateAppShortcutParameters()
     }
 
+    /// Toate peroanele, pentru widget-ul „Automat” când nu ai stații salvate (cu stop_id-urile ambelor sensuri, ca la cele salvate).
+    static func publishPlatforms(_ platforms: [Platform]) {
+        guard !platforms.isEmpty else { return }
+        SharedStore.setPlatforms(shared(platforms.map(FavStop.init), platforms: platforms))
+    }
+
     static func shared(_ stops: [FavStop], platforms: [Platform]) -> [SharedStore.SavedStop] {
         stops.map { s in
             SharedStore.SavedStop(platformID: s.platform_id, stopID: s.stop_id, name: s.name, lat: s.lat, lon: s.lon,

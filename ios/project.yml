@@ -88,6 +88,7 @@ targets:
       path: TransitTGMWidgets/Info.plist
       properties:
         CFBundleDisplayName: Transit TGM
+        NSWidgetWantsLocation: true          # „Automat”: stația salvată de lângă tine (locația rămâne pe telefon)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
         UIAppFonts:

@@ -74,6 +74,7 @@ struct RootView: View {
         .task {
             await catalog.load()
             favs.refresh(from: catalog.platforms)
+            FavoritesStore.publishPlatforms(catalog.platforms)
             favs.publish()
             // pornită dintr-un link (widget, Live Activity, iconiță) înainte să avem stațiile: îl tratăm acum
             if let u = QuickActions.pendingURL { QuickActions.pendingURL = nil; app.handle(u, catalog: catalog) }

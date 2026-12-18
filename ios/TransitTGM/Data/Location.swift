@@ -1,8 +1,10 @@
 import CoreLocation
+import WidgetKit
 import Observation
 
-/// Locația utilizatorului pentru stațiile din jur („Aproape”, foaia de jos). Locația rămâne pe telefon: serverul
-/// primește doar coordonatele pentru căutarea stațiilor apropiate, fără să le păstreze.
+/// Locația utilizatorului pentru stațiile din jur („Aproape”, foaia de jos). Locația rămâne pe telefon: stațiile din
+/// jur se caută în catalogul de pe telefon, iar serverul primește doar stațiile cerute (verificat 18 dec – nicio cerere
+/// nu trimite coordonate).
 ///
 /// 17 dec (harta nativă): punctul albastru de pe hartă e al MapKit (GPS precis cât e harta pe ecran, oprit în fundal,
 /// cu netezirea Apple); aici rămâne doar precizia de ~100 m, suficientă pentru „ce stații am lângă mine”.
@@ -62,6 +64,8 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         guard on != running else { return }
         running = on
         if on {
+            // pornire instantă (18 dec): ultima poziție a sistemului, dacă e proaspătă, până vine prima nouă (1–3 s)
+            if location == nil, let c = manager.location, Self.usableAtStart(c, now: Date()) { location = c }
             manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
             manager.distanceFilter = economy ? 100 : 50
             manager.startUpdatingLocation()
@@ -84,6 +88,26 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         for l in locs {
             guard filter.accept(l, now: now) else { continue }
             if Self.shouldPublish(l, after: location) { location = l }
+        }
+        if let l = location { shareForWidget(l) }
+    }
+
+    /// Poziția din cache-ul sistemului e bună la pornire dacă are ≤ 2 min și o precizie de cartier (≤ 1 km).
+    static func usableAtStart(_ l: CLLocation, now: Date) -> Bool {
+        l.horizontalAccuracy >= 0 && l.horizontalAccuracy <= 1_000 && now.timeIntervalSince(l.timestamp) <= 120
+    }
+
+    /// Widget-ul „Automat” (stația salvată de lângă tine): ultimul loc, rotunjit, doar în App Group (pe telefon). Scriem
+    /// la ≥ 150 m sau ≥ 10 min; după ≥ 500 m reîncărcăm widget-ul, ca să treacă singur pe stația de aici.
+    @ObservationIgnored private var shared: CLLocation?
+    @ObservationIgnored private var reloadedAt: CLLocation?
+    private func shareForWidget(_ l: CLLocation) {
+        if let s = shared, l.distance(from: s) < 150, l.timestamp.timeIntervalSince(s.timestamp) < 600 { return }
+        shared = l
+        SharedStore.setLastPlace(lat: l.coordinate.latitude, lon: l.coordinate.longitude, at: l.timestamp)
+        if reloadedAt.map({ l.distance(from: $0) >= 500 }) ?? true {
+            reloadedAt = l
+            WidgetCenter.shared.reloadTimelines(ofKind: "SavedStop")
         }
     }
 

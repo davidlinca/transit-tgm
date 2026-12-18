@@ -48,9 +48,9 @@ enum TransitLinks {
 /// Configurarea widget-ului „Stația mea”: una dintre stațiile salvate (implicit prima).
 struct SelectStopIntent: WidgetConfigurationIntent {
     static var title: LocalizedStringResource { "Stația" }
-    static var description: IntentDescription { IntentDescription("Sosirile la una dintre stațiile tale salvate.") }
+    static var description: IntentDescription { IntentDescription("Sosirile la una dintre stațiile tale salvate. Fără stație aleasă: automat, cea salvată de lângă tine.") }
 
-    @Parameter(title: "Stația") var stop: StopEntity?
+    @Parameter(title: "Stația", description: "Gol = automat (stația salvată de lângă tine)") var stop: StopEntity?
 
     init() {}
     init(stop: StopEntity?) { self.stop = stop }
