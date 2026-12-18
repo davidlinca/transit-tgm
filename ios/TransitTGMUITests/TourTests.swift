@@ -17,12 +17,12 @@ final class TourTests: XCTestCase {
         shot("01-aproape", app)
 
         // 2. foaia trasă sus de mâner (ca un deget, nu un „flick”): lista în prim-plan
-        if search.waitForExistence(timeout: 5) { drag(app, from: search, toY: 0.08) }
+        if search.waitForExistence(timeout: 5) { drag(app, from: search, dy: -0.15, toY: 0.08) }
         sleep(2)
         shot("02-aproape-sus", app)
 
         // 3. foaia mică: harta în prim-plan
-        if search.exists { drag(app, from: search, toY: 0.97) }
+        if search.exists { drag(app, from: search, dy: -0.15, toY: 0.97) }
         sleep(3)
         shot("03-harta", app)
 
@@ -76,22 +76,20 @@ final class TourTests: XCTestCase {
         }
 
         // 6. „Despre”
-        if search.waitForExistence(timeout: 5) { drag(app, from: search, toY: 0.08); sleep(1) }
+        if search.waitForExistence(timeout: 5) { drag(app, from: search, dy: -0.15, toY: 0.08); sleep(1) }
         let about = app.buttons["Cum calculăm timpii · Despre"].firstMatch
         for _ in 0..<10 where !(about.exists && about.isHittable) { app.swipeUp() }
         if about.exists, about.isHittable { about.tap(); sleep(2); shot("09-despre", app) }
     }
 
-    /// Trage foaia încet, ca un deget, până la `toY` (0 = sus, 1 = jos): din mânerul foii, dacă iOS îl expune
-    /// (VoiceOver: „Sheet Grabber”), altfel din elementul dat. Pornită de pe un buton, tragerea în sus nu mișca
-    /// mereu foaia (18 dec: o dată da, o dată nu).
+    /// Trage foaia încet, ca un deget, până la `toY` (0 = sus, 1 = jos), pornind din punctul `dy` al elementului
+    /// (0 = marginea lui de sus). Pornită din mijlocul câmpului de căutare, tragerea în sus nu mișca mereu foaia
+    /// (18 dec: o dată da, de două ori nu) → de acolo pornim din mâner: la 6 pt deasupra câmpului (dy −0,15; măsurat
+    /// pe captură: marginea foii la 415 pt, mânerul la 420–424 pt, câmpul de la 428,5 pt). iOS nu expune mânerul
+    /// pentru teste.
     @MainActor
-    private func drag(_ app: XCUIApplication, from e: XCUIElement, toY y: CGFloat) {
-        let grabber = app.descendants(matching: .any).matching(identifier: "Sheet Grabber").firstMatch
-        let useGrabber = grabber.exists && !grabber.frame.isEmpty
-        let handle = useGrabber ? grabber : e
-        print("Turul: trag foaia din \(useGrabber ? "mâner" : "element") \(handle.frame)")
-        let start = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    private func drag(_ app: XCUIApplication, from e: XCUIElement, dy: CGFloat = 0.5, toY y: CGFloat) {
+        let start = e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: dy))
         let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y))
         start.press(forDuration: 0.15, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
     }
